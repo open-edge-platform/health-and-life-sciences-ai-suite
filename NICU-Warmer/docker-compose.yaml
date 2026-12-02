@@ -61,7 +61,11 @@ services:
         condition: service_healthy
 
   nicu-metrics-collector:
-    image: intel/hl-ai-metrics-collector:${TAG}
+    # Live-metrics HTTP API (CPU/GPU/NPU/memory/power on :9000) from
+    # intel-retail/performance-tools, same image as multi_modal_patient_monitoring.
+    # The old hl-ai-metrics-collector only read qmassa1-*.json, so the GPU chart
+    # stayed empty on hosts where the iGPU is /dev/dri/card0 (e.g. PTL).
+    image: intel/retail-benchmark:${TAG}
     container_name: nicu-metrics-collector
     pid: host
     ports:
@@ -74,8 +78,9 @@ services:
       retries: 3
       start_period: 15s
     environment:
-      - METRICS_DIR=/tmp/results
+      - RESULTS_DIR=/tmp/results
       - NPU_LOG=/tmp/results/npu_usage.csv
+      - QMASSA_CYCLE_SECONDS=180                # bound the qmassa JSON size
       - HTTP_PROXY=${HTTP_PROXY:-}
       - HTTPS_PROXY=${HTTPS_PROXY:-}
       - http_proxy=${http_proxy:-}
