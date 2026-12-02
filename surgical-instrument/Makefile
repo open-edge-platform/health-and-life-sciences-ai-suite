@@ -21,7 +21,7 @@
 #
 SHELL := /bin/bash
 
-TAG ?= 2026.3.0-rc2
+TAG ?= 2026.3.0-rc3
 REGISTRY     ?= true
 REGISTRY_URL ?= intel/
 
