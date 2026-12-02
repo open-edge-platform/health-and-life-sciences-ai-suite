@@ -50,7 +50,12 @@ if [[ -e /dev/accel/accel0 || -e /dev/accel ]]; then
   HOST_HAS_NPU=true
 fi
 
-if [[ "${HAS_NPU}" == true && "${HOST_HAS_NPU}" == true ]]; then
+# Expose the NPU whenever the host has one, not only when the starting profile
+# uses it. The UI's Devices config lets the user switch workloads to NPU at
+# runtime, and the backend reports NPU as "(unavailable)" if /dev/accel is not
+# mapped into the container (e.g. after `make run-gpu`). /dev/dri is always
+# mapped by docker-compose.yaml for the same reason.
+if [[ "${HOST_HAS_NPU}" == true ]]; then
   # Resolve render group ID for NPU device access
   if ! RENDER_GROUP_ID="$(resolve_render_group_id)"; then
     echo "Unable to resolve the host render group for NPU access. Ensure the render group and /dev/accel devices are available." >&2
@@ -87,12 +92,12 @@ ${GROUP_ADD_BLOCK}
 ${GROUP_ADD_BLOCK}
 EOF
 
-  echo "Detected NPU device usage in ${DEVICE_ENV_FILE}; using runtime override ${TMP_OVERRIDE}" >&2
+  echo "Detected host NPU; exposing /dev/accel/accel0 via runtime override ${TMP_OVERRIDE}" >&2
   exec docker compose -f "${BASE_COMPOSE}" -f "${TMP_OVERRIDE}" "$@"
 elif [[ "${HAS_NPU}" == true ]]; then
   echo "NPU requested by ${DEVICE_ENV_FILE}, but /dev/accel is not present on this host; continuing without NPU device override" >&2
   exec docker compose -f "${BASE_COMPOSE}" "$@"
 else
-  echo "No NPU devices configured in ${DEVICE_ENV_FILE}; running without NPU override" >&2
+  echo "No NPU on this host; running without NPU override" >&2
   exec docker compose -f "${BASE_COMPOSE}" "$@"
 fi
