@@ -159,6 +159,33 @@ make run REGISTRY=false
 The Makefile wraps the underlying `docker compose` commands and ensures that all dependent
 components (MDPnP, DDS bridge, AI services, and UI) are started with the correct configuration.
 
+### Run with the SDC bedside-device source
+
+The default `openice` source uses MDPnP simulators and the DDS bridge. To use the IEEE 11073
+SDC source instead, run:
+
+```bash
+make run DEVICE_SOURCE=sdc
+```
+
+For locally built images:
+
+```bash
+make run REGISTRY=false DEVICE_SOURCE=sdc
+```
+
+SDC mode starts the built-in bedside-device simulator, an SDC provider for each bed, and the
+SDC bridge consumer. The Central station view displays all discovered beds. `bed-01` also
+publishes the live rPPG and AI-ECG results; additional rooms simulate bedside-monitor data.
+You can add rooms from the Central station UI after pressing **Start**, or create them at
+startup with `SDC_EXTRA_DEVICES=monitor,monitor,multimodal`.
+
+The provider and consumer must be able to discover each other on the LAN. Allow WS-Discovery
+multicast on UDP port `3702` and the SDC HTTP subscription traffic. If the host has multiple
+network interfaces, set `SDC_BIND_IP` in `configs/device.env` to the reachable interface
+address. To enable SDC TLS, set `SDC_SSL_DIR` to the certificate directory used by the SDC
+services.
+
 To stop and remove all containers when you are done:
 
 ```bash

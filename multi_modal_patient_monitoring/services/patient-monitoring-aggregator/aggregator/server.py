@@ -19,6 +19,7 @@ from proto import vital_pb2, vital_pb2_grpc, pose_pb2, pose_pb2_grpc
 from .consumer import VitalConsumer
 from .ws_broadcaster import SSEManager
 from .ai_ecg_client import AIECGClient
+from .telemetry import collect_inference
 
 app = FastAPI(title="Aggregator Service")
 
@@ -42,6 +43,11 @@ POSE_3D_CONTROL_URL = os.getenv("POSE_3D_CONTROL_URL", "http://localhost:8083")
 RPPG_CONTROL_URL = os.getenv("RPPG_CONTROL_URL", "http://localhost:8084")
 # SDC device source only: sdc-gateway device-management API.
 SDC_GATEWAY_URL = os.getenv("SDC_GATEWAY_URL", "http://localhost:8093")
+INFERENCE_STATS_URLS = {
+    "ai-ecg": os.getenv("AI_ECG_STATS_URL", "http://localhost:8000/inference-stats"),
+    "3d-pose": f"{POSE_3D_CONTROL_URL}/inference-stats",
+    "rppg": f"{RPPG_CONTROL_URL}/inference-stats",
+}
 
 
 def _proxy(method: str, url: str, **kwargs):
@@ -105,6 +111,7 @@ async def root():
             "GET /metrics - System metrics",
             "GET /platform-info - Platform info",
             "GET /memory - Memory usage",
+            "GET /platform-telemetry - Per-model inference latency",
             "GET /device-config - Device configuration summary",
             "POST /start - Start streaming",
             "POST /stop - Stop streaming"
@@ -185,6 +192,13 @@ async def memory_usage():
 async def device_config():
     """Proxy for device configuration summary."""
     return _proxy_metrics_get("/device-config")
+
+
+@app.get("/platform-telemetry")
+async def platform_telemetry():
+    """Per-model inference latency for the platform sizing view (memory bandwidth is in /metrics)."""
+    inference = await asyncio.to_thread(collect_inference, INFERENCE_STATS_URLS)
+    return {"inference": inference}
 
 
 @app.get("/beds")

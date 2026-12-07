@@ -10,6 +10,10 @@ import "../../assets/css/Body.css";
 const Body: React.FC = () => {
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const view = useAppSelector((state) => state.app.view);
+  const isProcessing = useAppSelector((state) => state.app.isProcessing);
+  const { list: beds, available: bedsAvailable } = useAppSelector((state) => state.beds);
+  // Same condition under which CentralStation renders room tiles.
+  const hasRoomTiles = bedsAvailable && isProcessing && beds.length > 0;
 
   const toggleRightPanel = () => {
     setIsRightPanelCollapsed(!isRightPanelCollapsed);
@@ -19,9 +23,11 @@ const Body: React.FC = () => {
     return (
       <div className="container central-container">
         <CentralStation />
-        <aside className="central-right-panel">
-          <ResourceUtilizationAccordion />
-        </aside>
+        {hasRoomTiles && (
+          <aside className="central-right-panel">
+            <ResourceUtilizationAccordion />
+          </aside>
+        )}
       </div>
     );
   }

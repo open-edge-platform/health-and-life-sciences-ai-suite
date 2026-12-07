@@ -7,6 +7,7 @@ defaulting to "GPU" for Intel iGPU.
 """
 
 import os
+import time
 import cv2
 import numpy as np
 import logging
@@ -14,6 +15,7 @@ from pathlib import Path
 import openvino as ov
 
 from engine3js import parse_poses
+from inference_stats import STATS, execution_devices
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +60,12 @@ class PoseInference:
             print(f"[ERROR] Failed to load on {device}: {e}")
             raise RuntimeError(f"Failed to compile model on {device}: {e}")
     
+        STATS.configure(
+            workload="3d-pose",
+            model=self.model_path.stem,
+            device=execution_devices(self.compiled_model, device),
+        )
+
         # Get input/output info
         self.input_layer = self.compiled_model.input(0)
         self.input_shape = self.input_layer.shape
@@ -180,7 +188,9 @@ class PoseInference:
         input_tensor, resized_frame = self.preprocess(frame)
 
         # Run inference on GPU
+        start = time.perf_counter()
         result = self.compiled_model(input_tensor)
+        STATS.record((time.perf_counter() - start) * 1000.0)
 
         # Extract outputs
         heatmaps = result[0][0]  # Remove batch dimension

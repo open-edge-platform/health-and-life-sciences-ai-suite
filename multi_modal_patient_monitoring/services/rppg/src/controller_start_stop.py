@@ -5,6 +5,8 @@ import uvicorn
 import threading
 import os
 
+from .inference_stats import STATS
+
 app = FastAPI(title="RPPG Control")
 
 # Global state
@@ -36,6 +38,12 @@ def get_status():
     with _state_lock:
         enabled = _streaming_enabled
     return {"enabled": enabled}
+
+
+@app.get("/inference-stats")
+def get_inference_stats():
+    """Rolling inference latency of the rPPG model."""
+    return STATS.snapshot()
 
 
 def is_streaming_enabled() -> bool:

@@ -5,12 +5,15 @@ patient-monitoring-assets container from the original Keras HDF5.
 """
 
 import os
+import time
 from pathlib import Path
 import logging
 from typing import Dict, Any
 
 import numpy as np
 import openvino as ov
+
+from .inference_stats import STATS, execution_devices
 
 
 logger = logging.getLogger(__name__)
@@ -75,6 +78,12 @@ class InferenceEngine:
         self.output = self.compiled_model.output(0)
 
         logger.info("✓ OpenVINO model loaded successfully on device: %s", selected_device)
+        STATS.configure(
+            workload="rppg",
+            model=self.model_path.stem,
+            device=execution_devices(self.compiled_model, selected_device),
+            batch_size=self.batch_size,
+        )
         for idx, inp in enumerate(self.inputs):
             pshape = inp.get_partial_shape()
             logger.info("  Input[%d] name=%s shape=%s", idx, inp.get_any_name(), pshape)
@@ -140,7 +149,9 @@ class InferenceEngine:
             1: diff_frames,
         }
 
+        start = time.perf_counter()
         results = self.compiled_model(input_data)
+        STATS.record((time.perf_counter() - start) * 1000.0)
         predictions = results[self.output]
         return predictions
 

@@ -8,6 +8,7 @@ from openvino import opset13 as opset
 
 import load
 from inference.signal_classifier import classify_ecg
+from inference_stats import STATS, execution_devices
 
 
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -72,6 +73,11 @@ class HubertECGInferenceEngine:
 
         self.compiled = self.core.compile_model(ov_model, self.device)
         self.output_port = self.compiled.output(0)
+        STATS.configure(
+            workload="ai-ecg",
+            model=os.path.splitext(os.path.basename(self.model_path))[0],
+            device=execution_devices(self.compiled, self.device),
+        )
 
     def _prepare_input(self, ecg: np.ndarray, target_len: int = 5000) -> np.ndarray:
         """Prepare 1D ECG signal for encoder input.
@@ -98,9 +104,10 @@ class HubertECGInferenceEngine:
         ecg = load.load_ecg(file_path)
         input_tensor = self._prepare_input(ecg)
 
-        start = time.time()
+        start = time.perf_counter()
         outputs = self.compiled([input_tensor])
-        infer_ms = (time.time() - start) * 1000.0
+        infer_ms = (time.perf_counter() - start) * 1000.0
+        STATS.record(infer_ms)
 
         hidden = outputs[self.output_port]  # expected shape (1, T, D)
         # Mean-pool over time dimension to obtain a single embedding vector

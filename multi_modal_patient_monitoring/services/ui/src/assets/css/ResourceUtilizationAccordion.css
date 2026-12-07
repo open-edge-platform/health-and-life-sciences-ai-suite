@@ -19,6 +19,32 @@
   color: #2b2c30;
 }
 
+.latency-table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.latency-table th,
+.latency-table td {
+  padding: 4px 6px;
+  text-align: right;
+  border-bottom: 1px solid #e6e7e8;
+}
+
+.latency-table th:first-child,
+.latency-table td:first-child,
+.latency-table th:nth-child(2),
+.latency-table td:nth-child(2) {
+  text-align: left;
+}
+
+.latency-table .latency-status {
+  text-align: center;
+  color: #6b6e76;
+}
+
 @media (max-width: 640px) {
   .metrics-graphs {
     grid-template-columns: 1fr;

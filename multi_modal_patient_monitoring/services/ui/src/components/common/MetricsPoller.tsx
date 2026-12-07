@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from '../../redux/hooks';
-import { setPlatformInfo, setWorkloadDevices, setMetrics } from '../../redux/slices/metricsSlice';
-import { getPlatformInfo, getWorkloadDevices, getResourceMetrics } from '../../services/api';
+import { setPlatformInfo, setWorkloadDevices, setMetrics, setTelemetry } from '../../redux/slices/metricsSlice';
+import { getPlatformInfo, getWorkloadDevices, getResourceMetrics, getPlatformTelemetry } from '../../services/api';
 
 const POLL_INTERVAL = 3000;
 
@@ -48,8 +48,22 @@ export function MetricsPoller() {
       }
     };
 
-    pollMetrics();
-    intervalRef.current = window.setInterval(pollMetrics, POLL_INTERVAL);
+    // Separate from pollMetrics so a telemetry failure never blocks the resource charts.
+    const pollTelemetry = async () => {
+      try {
+        dispatch(setTelemetry(await getPlatformTelemetry()));
+      } catch (error) {
+        console.error('[MetricsPoller] Failed to fetch platform telemetry:', error);
+      }
+    };
+
+    const poll = () => {
+      pollMetrics();
+      pollTelemetry();
+    };
+
+    poll();
+    intervalRef.current = window.setInterval(poll, POLL_INTERVAL);
 
     return () => {
       if (intervalRef.current) {

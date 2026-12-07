@@ -4,6 +4,7 @@ import os
 import shutil
 import time
 from inference.embedding_engine import HubertECGInferenceEngine
+from inference_stats import STATS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -28,6 +29,11 @@ stream_index = 0
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/inference-stats")
+def inference_stats():
+    return STATS.snapshot()
 
 
 @app.post("/upload")

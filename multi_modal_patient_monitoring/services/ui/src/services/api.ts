@@ -131,7 +131,7 @@ export async function getPlatformInfo(): Promise<{
 }
 
 /**
- * Get system resource metrics (CPU, GPU, memory, power)
+ * Get system resource metrics (CPU, GPU, memory, power, memory bandwidth)
  */
 export async function getResourceMetrics(): Promise<{
   cpu_utilization: Array<[string, number]>;
@@ -139,6 +139,8 @@ export async function getResourceMetrics(): Promise<{
   memory: Array<[string, number, number, number, number]>;
   power: Array<[string, ...number[]]>;
   npu_utilization: Array<[string, number]>;
+  // Absent on metrics-collector images older than the mem_bandwidth addition.
+  mem_bandwidth?: Array<[string, number, number]>;
 }> {
   // console.log('[API] Fetching metrics from:', `${BASE_URL}/metrics`);
 
@@ -182,6 +184,38 @@ export async function getWorkloadDevices(): Promise<{
     throw new Error(`Failed to fetch workload devices: ${response.statusText}`);
   }
   
+  return response.json();
+}
+
+export type InferenceStats = {
+  status: 'active' | 'idle' | 'unavailable';
+  workload?: string;
+  model?: string;
+  device?: string;
+  batch_size?: number;
+  count?: number;
+  last?: number;
+  avg?: number;
+  p50?: number;
+  p95?: number;
+  p99?: number;
+  throughput_per_s?: number;
+  per_frame_p95?: number;
+  samples?: Array<[string, number]>;
+};
+
+export type PlatformTelemetry = {
+  inference: Record<string, InferenceStats>;
+};
+
+/**
+ * Per-model inference latency.
+ */
+export async function getPlatformTelemetry(): Promise<PlatformTelemetry> {
+  const response = await fetch(`${BASE_URL}/platform-telemetry`, { cache: 'no-store' });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch platform telemetry: ${response.statusText}`);
+  }
   return response.json();
 }
 
@@ -259,6 +293,7 @@ export const api = {
   getPlatformInfo,
   getResourceMetrics,
   getWorkloadDevices,  
+  getPlatformTelemetry,
   getEventsUrl,
   getBeds,
   addRoom,
