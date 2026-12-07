@@ -3,12 +3,37 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Select the bedside-device path: openice (MD PnP + DDS bridge) or sdc (IEEE 11073 SDC gateway + bridge).
+# An exported DEVICE_SOURCE (e.g. from `make run DEVICE_SOURCE=sdc`) overrides configs/device.env.
+configure_device_source() {
+  case "${DEVICE_SOURCE:-openice}" in
+    openice)
+      export COMPOSE_PROFILES=openice
+      ;;
+    sdc)
+      export COMPOSE_PROFILES=sdc
+      export DEVICE_CONTROL_URL=http://localhost:8092
+      export AGGREGATOR_AI_ECG_URL=http://localhost:8092/predict_stream_next
+      export RPPG_AGGREGATOR_PORT=50061
+      ;;
+    *)
+      echo "Invalid DEVICE_SOURCE='${DEVICE_SOURCE}' (expected openice or sdc)" >&2
+      exit 1
+      ;;
+  esac
+  echo "Device source: ${DEVICE_SOURCE:-openice}" >&2
+}
+
 if [[ ! -f "${ROOT_DIR}/configs/device.env" ]]; then
   echo "configs/device.env not found; running without NPU override" >&2
+  configure_device_source
   exec docker compose -f "${ROOT_DIR}/docker-compose.yaml" up "$@"
 fi
 
+DEVICE_SOURCE_OVERRIDE="${DEVICE_SOURCE:-}"
 source "${ROOT_DIR}/configs/device.env"
+DEVICE_SOURCE="${DEVICE_SOURCE_OVERRIDE:-${DEVICE_SOURCE:-}}"
+configure_device_source
 
 TMP_OVERRIDE="$(mktemp)"
 trap 'rm -f "${TMP_OVERRIDE}"' EXIT
@@ -37,29 +62,6 @@ resolve_render_group_id() {
   return 1
 }
 
-# Prefer the host NPU user-space driver and compiler when installed. They match
-# the host kernel driver/firmware and cover platforms (e.g. Nova Lake) that the
-# driver bundled in the images does not; current OpenVINO wheels also require
-# libopenvino_intel_npu_compiler_loader.so, which the bundled driver lacks.
-HOST_LIB_DIR="/usr/lib/x86_64-linux-gnu"
-NPU_HOST_VOLUMES=""
-
-resolve_npu_host_volumes() {
-  local umd="${HOST_LIB_DIR}/libze_intel_npu.so.1"
-  local lib
-
-  [[ -e "${umd}" ]] || return 0
-  for lib in libopenvino_intel_npu_compiler.so libopenvino_intel_npu_compiler_loader.so; do
-    [[ -f "${HOST_LIB_DIR}/${lib}" ]] || return 0
-  done
-
-  NPU_HOST_VOLUMES="    volumes:
-      - \"$(readlink -f "${umd}"):${umd}:ro\"
-      - \"${HOST_LIB_DIR}/libopenvino_intel_npu_compiler.so:${HOST_LIB_DIR}/libopenvino_intel_npu_compiler.so:ro\"
-      - \"${HOST_LIB_DIR}/libopenvino_intel_npu_compiler_loader.so:${HOST_LIB_DIR}/libopenvino_intel_npu_compiler_loader.so:ro\""
-  echo "Using host NPU driver and compiler libraries from ${HOST_LIB_DIR}" >&2
-}
-
 enable_npu_override() {
   HAS_NPU=true
 
@@ -68,7 +70,6 @@ enable_npu_override() {
       echo "Unable to resolve the host render group for NPU access. Ensure the render group and /dev/accel devices are available." >&2
       exit 1
     fi
-    resolve_npu_host_volumes
   fi
 }
 
@@ -83,7 +84,6 @@ if [[ "${ECG_DEVICE:-}" == "NPU" ]]; then
       - "/dev/accel/accel0:/dev/accel/accel0"
     group_add:
       - "${RENDER_GROUP_ID}"
-${NPU_HOST_VOLUMES}
 EOF
 fi
 
@@ -98,7 +98,6 @@ if [[ "${POSE_3D_DEVICE:-}" == "NPU" ]]; then
       - "/dev/accel/accel0:/dev/accel/accel0"
     group_add:
       - "${RENDER_GROUP_ID}"
-${NPU_HOST_VOLUMES}
 EOF
 fi
 
@@ -113,7 +112,6 @@ if [[ "${RPPG_DEVICE:-}" == "NPU" ]]; then
       - "/dev/accel/accel0:/dev/accel/accel0"
     group_add:
       - "${RENDER_GROUP_ID}"
-${NPU_HOST_VOLUMES}
 EOF
 fi
 

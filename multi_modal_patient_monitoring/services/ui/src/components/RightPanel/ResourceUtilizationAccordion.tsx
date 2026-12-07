@@ -12,6 +12,7 @@ import {
   Tooltip,
   Legend
 } from 'chart.js';
+import '../../assets/css/ResourceUtilizationAccordion.css';
 import '../../assets/css/RightPanel.css';
 
 ChartJS.register(
