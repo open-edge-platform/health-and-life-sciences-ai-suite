@@ -47,7 +47,7 @@ services:
     network_mode: "host"
     
   metrics-collector:
-    # Live-metrics HTTP API (CPU/GPU/NPU/memory/power/memory bandwidth on :9000) lives upstream in
+    # Live-metrics HTTP API (CPU/GPU/NPU/memory/power/memory bandwidth/inference latency on :9000) lives upstream in
     # intel-retail/performance-tools and is published as intel/retail-benchmark,
     # so we consume that image directly -- no local build required.
     image: intel/retail-benchmark:local
@@ -173,6 +173,8 @@ services:
         HTTP_PROXY: ${HTTP_PROXY}
         HTTPS_PROXY: ${HTTPS_PROXY}
         NO_PROXY: ${NO_PROXY}
+        # Optional: set in the environment to install inference-metrics from another repo or branch.
+        INFERENCE_METRICS_SOURCE:
     image: intel/hl-ai-ecg:${TAG}
     container_name: ai-ecg
     network_mode: "host"
@@ -183,11 +185,14 @@ services:
         condition: service_started
     environment:
       - ECG_DEVICE=${ECG_DEVICE:-}  
+      # Per-model latency snapshots for the metrics-collector (GET /metrics "inference").
+      - INFERENCE_METRICS_DIR=/metrics
     env_file:
       - ./configs/device.env  
     volumes:
       - ./models:/models
       - ./videos:/videos
+      - ./metrics:/metrics
     devices:
       - "/dev/dri:/dev/dri"
     group_add:
@@ -202,6 +207,7 @@ services:
           HTTPS_PROXY: ${HTTPS_PROXY}
           NO_PROXY: ${NO_PROXY}
           INSTALL_DRIVER_VERSION: "26.27.39122"
+          INFERENCE_METRICS_SOURCE:
       image: intel/hl-ai-3dpose:${TAG}
       container_name: 3dpose-estimation
       network_mode: "host"
@@ -214,6 +220,7 @@ services:
         - DEPLOYMENT_ENV=production
         - POSE_3D_DEVICE=${POSE_3D_DEVICE:-GPU}
         - CONTROL_PORT=8083     
+        - INFERENCE_METRICS_DIR=/metrics
       env_file:
         - ./configs/device.env
       depends_on:
@@ -224,6 +231,7 @@ services:
       volumes:
         - ./models:/models
         - ./videos:/videos 
+        - ./metrics:/metrics
       devices:
         - "/dev/dri:/dev/dri"
       group_add:
@@ -237,6 +245,7 @@ services:
         HTTP_PROXY: ${HTTP_PROXY}
         HTTPS_PROXY: ${HTTPS_PROXY}
         NO_PROXY: ${NO_PROXY}
+        INFERENCE_METRICS_SOURCE:
     image: intel/hl-ai-rppg:${TAG}
     container_name: rppg
     network_mode: "host"
@@ -252,11 +261,13 @@ services:
       - RPPG_DEVICE=${RPPG_DEVICE:-}  
       # 50051 = aggregator (openice); 50061 = sdc-gateway (sdc).
       - AGGREGATOR_PORT=${RPPG_AGGREGATOR_PORT:-50051}
+      - INFERENCE_METRICS_DIR=/metrics
     env_file:
       - ./configs/device.env  
     volumes:
       - ./models:/models
       - ./videos:/videos
+      - ./metrics:/metrics
     devices:
       - "/dev/dri:/dev/dri" 
     group_add:

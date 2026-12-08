@@ -6,8 +6,6 @@ import uvicorn
 import threading
 import os
 
-from inference_stats import STATS
-
 app = FastAPI(title="3D Pose Control")
 
 # Global state
@@ -34,11 +32,6 @@ def stop_processing():
 def get_status():
     """Get current processing status"""
     return {"enabled": processing_enabled}
-
-@app.get("/inference-stats")
-def get_inference_stats():
-    """Rolling inference latency of the 3D pose model"""
-    return STATS.snapshot()
 
 def is_processing_enabled():
     """Check if processing is enabled"""

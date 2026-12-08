@@ -131,7 +131,7 @@ export async function getPlatformInfo(): Promise<{
 }
 
 /**
- * Get system resource metrics (CPU, GPU, memory, power, memory bandwidth)
+ * Get system resource metrics (CPU, GPU, memory, power, memory bandwidth, per-model inference latency)
  */
 export async function getResourceMetrics(): Promise<{
   cpu_utilization: Array<[string, number]>;
@@ -139,8 +139,9 @@ export async function getResourceMetrics(): Promise<{
   memory: Array<[string, number, number, number, number]>;
   power: Array<[string, ...number[]]>;
   npu_utilization: Array<[string, number]>;
-  // Absent on metrics-collector images older than the mem_bandwidth addition.
+  // Absent on metrics-collector images older than the mem_bandwidth / inference additions.
   mem_bandwidth?: Array<[string, number, number]>;
+  inference?: InferenceStats[];
 }> {
   // console.log('[API] Fetching metrics from:', `${BASE_URL}/metrics`);
 
@@ -187,10 +188,11 @@ export async function getWorkloadDevices(): Promise<{
   return response.json();
 }
 
+/** One model's rolling inference latency, as published by the metrics-collector in /metrics. */
 export type InferenceStats = {
   status: 'active' | 'idle' | 'unavailable';
-  workload?: string;
-  model?: string;
+  workload: string;
+  model: string;
   device?: string;
   batch_size?: number;
   count?: number;
@@ -203,21 +205,6 @@ export type InferenceStats = {
   per_frame_p95?: number;
   samples?: Array<[string, number]>;
 };
-
-export type PlatformTelemetry = {
-  inference: Record<string, InferenceStats>;
-};
-
-/**
- * Per-model inference latency.
- */
-export async function getPlatformTelemetry(): Promise<PlatformTelemetry> {
-  const response = await fetch(`${BASE_URL}/platform-telemetry`, { cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch platform telemetry: ${response.statusText}`);
-  }
-  return response.json();
-}
 
 
 export function getEventsUrl(workloads: WorkloadType[]): string {
@@ -293,7 +280,6 @@ export const api = {
   getPlatformInfo,
   getResourceMetrics,
   getWorkloadDevices,  
-  getPlatformTelemetry,
   getEventsUrl,
   getBeds,
   addRoom,

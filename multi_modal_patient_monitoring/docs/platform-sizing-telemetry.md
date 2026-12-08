@@ -36,113 +36,119 @@ Notes:
 ```mermaid
 flowchart LR
   subgraph Model services
-    ECG["ai-ecg :8000<br/>GET /inference-stats"]
-    POSE["3dpose-estimation :8083<br/>GET /inference-stats"]
-    RPPG["rppg :8084<br/>GET /inference-stats"]
+    ECG["ai-ecg<br/>instrument(model)"]
+    POSE["3dpose-estimation<br/>instrument(model)"]
+    RPPG["rppg<br/>instrument(model)"]
   end
-  COL["metrics-collector :9000<br/>GET /metrics (+ mem_bandwidth)"]
-  AGG["patient-monitoring-aggregator :8001<br/>GET /metrics (proxy, unchanged)<br/>GET /platform-telemetry (new)"]
+  DIR[("./metrics<br/>inference_*.json")]
+  COL["metrics-collector :9000<br/>GET /metrics<br/>(+ mem_bandwidth, + inference)"]
+  AGG["patient-monitoring-aggregator :8001<br/>GET /metrics (proxy, unchanged)"]
   UI["UI<br/>MetricsPoller → metricsSlice<br/>Resource Utilization accordion"]
 
-  ECG --> AGG
-  POSE --> AGG
-  RPPG --> AGG
+  ECG -. snapshot every 1 s .-> DIR
+  POSE -.-> DIR
+  RPPG -.-> DIR
+  DIR -. read .-> COL
   COL --> AGG
   AGG --> UI
 ```
 
-### 3.1 Why "pull" and not "push"
+Both new signals come from the metrics-collector's existing `GET /metrics`. MMPM has no
+telemetry code of its own: no extra endpoints, no parser, no aggregator fan-out.
 
-Each model service already runs a small FastAPI server on the host network:
+### 3.1 Where the latency code lives
 
-| Service | Port | Existing endpoints |
-|---|---|---|
-| ai-ecg | 8000 | `/health`, `/predict_stream_next`, ... |
-| 3dpose-estimation | 8083 (`CONTROL_PORT`) | `/start`, `/stop`, `/status` |
-| rppg | 8084 (`RPPG_CONTROL_PORT`) | `/start`, `/stop`, `/status` |
+Per-model latency is measured by `inference-metrics`, a small library in the upstream
+`performance-tools` repository (the same repository that builds the metrics-collector image).
+Any service that runs a model in-process can use it, not only MMPM.
 
-The design adds one read-only endpoint, `GET /inference-stats`, to each of these servers,
-and the aggregator polls them. This works the same in `openice` and `sdc` modes.
+Earlier versions of this design were dropped:
 
-Pushing latency inside the data stream was rejected for these reasons:
+- **A copy of the timing code in each service plus `GET /inference-stats`, polled by the
+  aggregator.** It worked, but meant three identical files, manual timing around every infer
+  call, and one model per service.
+- **Pushing latency inside the vitals stream.** rPPG in SDC mode sends vitals to sdc-gateway,
+  not to the aggregator; `pose.proto` has no metadata field; and telemetry should not be mixed
+  with clinical data.
 
-- **rPPG in SDC mode** sends vitals to sdc-gateway (`:50061`), not to the aggregator. The
-  latency would have to pass through the SDC medical-device model, and it is not patient data.
-- **3D pose** uses `pose.proto` `PoseFrame`, which has no metadata field. The proto would
-  have to change in two places (service and aggregator).
-- Mixing telemetry with clinical data makes the vitals path harder to reason about.
+### 3.2 Model services: wrap the compiled model
 
-### 3.2 Model services: measure and keep a rolling window
+Each service changes one line, where it compiles the model:
 
-Each service has an identical `inference_stats.py` (the services are separate build
-contexts). It provides a module-level `STATS` object:
+```python
+from inference_metrics import instrument
 
-1. Only the OpenVINO infer call is timed, with `time.perf_counter()`.
-2. The first 3 samples are skipped (warm-up / first-inference compile on GPU/NPU).
-3. Samples go into a thread-safe, bounded `deque`. The control server runs in another
-   thread of the same process and reads the same object.
-4. `GET /inference-stats` drops samples older than 60 s and returns summary numbers plus
-   per-second averages.
+self.compiled_model = instrument(core.compile_model(model, device), workload="rppg",
+                                 model="mtts_can", batch_size=10)
+```
 
-| Service | Timed call | Endpoint | Notes |
+`instrument()` returns a proxy for the compiled model:
+
+1. Every call to the model is timed with `time.perf_counter()`. Only the OpenVINO call is
+   timed, not pre- or post-processing.
+2. All other attributes (`.inputs`, `.output(0)`, ...) pass through, so the rest of the service
+   code is unchanged.
+3. The device comes from the compiled model (`EXECUTION_DEVICES`, for example `GPU.0`), so it
+   shows the real device even with `AUTO` or after a fallback to CPU.
+4. The first 3 calls are skipped (warm-up / first-inference compile on GPU/NPU). Samples of the
+   last 60 s are kept per `(workload, model)`.
+5. A background thread rewrites `inference_<workload>__<model>.json` in
+   `INFERENCE_METRICS_DIR` once per second (atomic replace). If the directory is not writable it
+   logs one warning and inference continues.
+
+| Service | Where | `workload` | Notes |
 |---|---|---|---|
-| ai-ecg | `self.compiled([input_tensor])` in `inference/embedding_engine.py` | `:8000/inference-stats` (in `app.py`) | `time.time()` replaced by `perf_counter()`. About 1 sample/s |
-| 3d-pose | `self.compiled_model(input_tensor)` in `src/inference.py` `process_frame()` | `:8083/inference-stats` (in `controller_start_stop.py`) | The existing outer timer and log line are unchanged |
-| rppg | `self.compiled_model(input_data)` in `src/inference_engine.py` `infer()` | `:8084/inference-stats` (in `controller_start_stop.py`) | One sample per batch. `per_frame_avg` / `per_frame_p95` = batch value / `batch_size` |
+| ai-ecg | `inference/embedding_engine.py` | `ai-ecg` | About 1 sample/s. `time.time()` for the existing `inference_ms` field was also changed to `perf_counter()` |
+| 3d-pose | `src/inference.py` | `3d-pose` | The existing outer timer and log line are unchanged |
+| rppg | `src/inference_engine.py` | `rppg` | One sample per batch. `per_frame_avg` / `per_frame_p95` = batch value / `batch_size` |
 
-The device comes from the compiled model,
-`compiled_model.get_property("EXECUTION_DEVICES")` (for example `GPU.0`), so it shows the
-real device even with `AUTO`.
+Wiring, for each of the three services:
 
-Example response (`curl localhost:8084/inference-stats`):
+- `docker-compose.yaml`: `INFERENCE_METRICS_DIR=/metrics` and the volume `./metrics:/metrics`.
+  This is the same host folder the collector mounts as its results directory.
+- `Dockerfile`: the library is installed with pip straight from the `performance-tools`
+  repository, after the GPU/NPU driver layers:
 
-```json
-{
-  "workload": "rppg",
-  "model": "mtts_can",
-  "device": "GPU.0",
-  "batch_size": 10,
-  "unit": "ms",
-  "window_s": 60.0,
-  "status": "active",
-  "count": 58,
-  "last": 12.4,
-  "avg": 12.9,
-  "p50": 12.6,
-  "p95": 15.1,
-  "p99": 17.8,
-  "throughput_per_s": 0.97,
-  "samples": [["2026-12-07T09:46:01", 12.7], ["2026-12-07T09:46:02", 12.4]],
-  "per_frame_avg": 1.29,
-  "per_frame_p95": 1.51
-}
-```
+  ```dockerfile
+  ARG INFERENCE_METRICS_SOURCE=git+https://github.com/intel-retail/performance-tools.git@main#subdirectory=inference-metrics
+  RUN apt-get update && apt-get install -y --no-install-recommends git \
+      && rm -rf /var/lib/apt/lists/* \
+      && pip install --no-cache-dir "${INFERENCE_METRICS_SOURCE}"
+  ```
 
-`status` is `idle` (with `count: 0`) when the workload is stopped or no inference ran in the
-last 60 s. Timestamps are UTC without a zone suffix, the same format the metrics-collector
-uses, so all charts share one time axis.
+  No setting is needed for a normal build. To build against a fork or a branch (for example
+  before the library is merged to `main`), set `INFERENCE_METRICS_SOURCE` in the environment;
+  compose passes it through as a build argument:
 
-### 3.3 Aggregator: `GET /platform-telemetry`
+  ```bash
+  export INFERENCE_METRICS_SOURCE="git+https://github.com/<user>/performance-tools.git@<branch>#subdirectory=inference-metrics"
+  ```
 
-New module `aggregator/telemetry.py`, exposed in `aggregator/server.py`:
+### 3.3 Metrics collector: `inference` in `GET /metrics`
 
-- Calls the three `/inference-stats` endpoints in parallel (timeout
-  `INFERENCE_STATS_TIMEOUT_SECONDS`, default 2 s). URLs reuse `POSE_3D_CONTROL_URL` and
-  `RPPG_CONTROL_URL`; AI-ECG uses `AI_ECG_STATS_URL` (default
-  `http://localhost:8000/inference-stats`).
-- A service that is down returns `{"status": "unavailable"}` for that model only.
+`build_inference_stats()` in `live-metrics/metrics_parser.py` reads every `inference_*.json` in
+the results directory and returns them as a list under `inference`:
 
 ```json
-{
-  "inference": {
-    "ai-ecg":  { "status": "active", "device": "GPU.0", "last": 6.1, "p95": 7.4, "samples": [] },
-    "3d-pose": { "status": "active", "device": "GPU.0", "last": 14.2, "p95": 16.9, "samples": [] },
-    "rppg":    { "status": "idle", "device": "GPU.0", "count": 0, "samples": [] }
+"inference": [
+  {
+    "workload": "rppg", "model": "mtts_can", "device": "GPU.0", "batch_size": 10,
+    "unit": "ms", "window_s": 60.0, "status": "active", "count": 35,
+    "last": 3.67, "avg": 4.4, "p50": 4.2, "p95": 8.06, "p99": 9.2, "throughput_per_s": 0.72,
+    "samples": [["2026-12-08T12:55:50+00:00", 3.9], ["2026-12-08T12:55:51+00:00", 3.67]],
+    "per_frame_avg": 0.44, "per_frame_p95": 0.81
   }
-}
+]
 ```
 
-The existing `/metrics`, `/platform-info`, `/memory` and `/workload-devices` proxies are unchanged.
+| `status` | Meaning |
+|---|---|
+| `active` | Inference ran in the last 60 s |
+| `idle` | The service is up, but the workload is stopped (`count: 0`) |
+| `unavailable` | The snapshot was not refreshed for 15 s, so the service is down. No numbers are returned |
+
+`samples` are per-second averages with UTC timestamps. The aggregator's `/metrics` proxy passes
+the list through unchanged, as do `/platform-info`, `/memory` and `/workload-devices`.
 
 ### 3.4 Memory bandwidth: from the metrics-collector (`intel/retail-benchmark`)
 
@@ -165,27 +171,25 @@ through, so MMPM has no parser and no extra mount of its own.
 "mem_bandwidth": [["2026-12-07T15:27:18.391", 2.98, 1.64], ["2026-12-07T15:27:19.393", 5.39, 3.28]]
 ```
 
-**Image requirement:** bandwidth needs a `retail-benchmark` image that includes this
-live-metrics change. On older images, `/metrics` has no `mem_bandwidth` key, and the UI simply
-hides the Memory Bandwidth chart. Everything else still works.
+**Image requirement:** bandwidth and inference latency need a `retail-benchmark` image that
+includes these live-metrics changes. On older images, `/metrics` has no `mem_bandwidth` or
+`inference` key, and the UI simply hides those two cards. Everything else still works.
 
 PCM writes `pcm.csv` in chunks, so the newest bandwidth point can be about 20 s behind
 "now".
 
 ### 3.5 UI
 
-- `services/api.ts`: `getPlatformTelemetry()` plus `InferenceStats` / `PlatformTelemetry` types.
-  `getResourceMetrics()` has an optional `mem_bandwidth` field.
-- `metricsSlice`: `resources.mem_bandwidth` (from `/metrics`), plus new `telemetry` state and a
-  `setTelemetry` action. `clearMetrics` also resets it.
-- `MetricsPoller`: fetches `/api/platform-telemetry` on the same 3 s interval as `/api/metrics`.
-  It uses a separate `try`, so a telemetry failure never blocks the resource charts.
+- `services/api.ts`: `getResourceMetrics()` has optional `mem_bandwidth` and `inference` fields,
+  and there is an `InferenceStats` type.
+- `metricsSlice`: `resources.mem_bandwidth` and `resources.inference`, both filled from `/metrics`.
+- `MetricsPoller`: unchanged. It still makes one `/api/metrics` call every 3 s.
 - `ResourceUtilizationAccordion` gets two new cards next to CPU, Memory, GPU and NPU:
   - **Memory Bandwidth**: read and write lines in GB/s. Hidden when `/metrics` has no
     `mem_bandwidth`.
   - **Inference Latency**: one line per model, labeled `model · device` (for example
     `3D Pose · GPU.0`). Below it, a table with device, last, p50, p95 and infer/s, or the
-    status (`idle` / `unavailable`).
+    status (`idle` / `unavailable`). Hidden when `/metrics` has no `inference` entries.
 
 Possible follow-up, a **sizing view** that shows each model's budget and headroom:
 
@@ -207,18 +211,25 @@ the same iGPU and DRAM.
 | Percentiles | Average only, or p50/p95/p99 | All are returned. The UI shows p50 and p95, because the average hides spikes |
 | Window | Number of samples, or time | 60 s, to match the collector `window=60` |
 | rPPG unit | Per batch, or per frame | Per batch in the chart. `per_frame_*` is in the API |
-| Timestamps | Epoch ms, or ISO | ISO strings in UTC without a zone suffix, to match the collector series |
+| Timestamps | Epoch ms, or ISO | ISO strings in UTC. Latency samples carry `+00:00`; the collector's own series have no zone suffix and the UI reads them as UTC |
 | Memory bandwidth source | Change the collector image, or read `pcm.csv` in the aggregator | Collector `/metrics` (`mem_bandwidth`), so all `retail-benchmark` users get it and MMPM needs no file mount |
+| Latency code location | A copy per service, a shared folder in MMPM, or `performance-tools` | `performance-tools` (`inference-metrics`), so any application can reuse it |
+| Latency transport | Services expose HTTP and are polled, or snapshot files in the collector's results folder | Snapshot files. Services need no web server, and the collector keeps reading only its results folder |
 
 ## 5. Caveats
 
 - **Contention is the signal.** All three models can share the iGPU and DRAM, so
   latency rises as rooms are added. Do not smooth this away.
 - **Warm-up.** The first inference on GPU/NPU includes compilation. Exclude it.
-- **Async inference.** If a service moves to `AsyncInferQueue`, the meaning of
-  "latency" changes (queue wait + execution). Record the request start and end times.
-- **Overhead.** Appending to a `deque` costs very little. Compute percentiles in the
-  endpoint, not in the inference loop.
+- **Async inference.** `instrument()` times direct calls to the compiled model. Requests made
+  through `create_infer_request()` or `AsyncInferQueue` are not timed, and "latency" would then
+  mean queue wait + execution.
+- **Overhead.** Recording a sample is one `deque` append. Percentiles are computed once per
+  second in the publisher thread, not in the inference loop.
+- **One process per model name.** Two processes must not publish the same `(workload, model)`;
+  they would overwrite each other's snapshot. Per-room instances need distinct `workload` names.
+- **Build order.** MMPM source builds need `inference-metrics` to exist in `performance-tools`
+  (`main` by default, or the repository and branch given in `INFERENCE_METRICS_SOURCE`).
 - **Bandwidth limits.** PCM needs privileged access (the collector already runs
   `privileged`). DRAM counters on a new CPU depend on the PCM version. Check on each
   target SKU.
@@ -229,22 +240,20 @@ the same iGPU and DRAM.
 
 | Component | Files |
 |---|---|
-| ai-ecg | `backend/inference_stats.py` (new), `backend/inference/embedding_engine.py`, `backend/app.py` |
-| 3d-pose-estimation | `src/inference_stats.py` (new), `src/inference.py`, `src/controller_start_stop.py` |
-| rppg | `src/inference_stats.py` (new), `src/inference_engine.py`, `src/controller_start_stop.py` |
-| aggregator | `aggregator/telemetry.py` (new), `aggregator/server.py` |
-| ui | `services/api.ts`, `redux/slices/metricsSlice.ts`, `components/common/MetricsPoller.tsx`, `components/RightPanel/ResourceUtilizationAccordion.tsx`, `assets/css/ResourceUtilizationAccordion.css` |
-| compose | `docker-compose.yaml`: comment only |
-| metrics-collector (`performance-tools`) | `live-metrics/metrics_parser.py` (`build_mem_bandwidth_series()`, `mem_bandwidth` in `/metrics`), `live-metrics/metrics_api.py`, `live-metrics/README.md` |
+| ai-ecg | `backend/inference/embedding_engine.py`, `backend/Dockerfile` |
+| 3d-pose-estimation | `src/inference.py`, `Dockerfile` |
+| rppg | `src/inference_engine.py`, `Dockerfile` |
+| aggregator | None |
+| ui | `services/api.ts`, `redux/slices/metricsSlice.ts`, `components/RightPanel/ResourceUtilizationAccordion.tsx`, `assets/css/ResourceUtilizationAccordion.css`, `components/common/Body.tsx` |
+| compose | `docker-compose.yaml`: for the three model services, `INFERENCE_METRICS_DIR`, the `./metrics` volume and the optional `INFERENCE_METRICS_SOURCE` build argument |
+| `performance-tools` | `inference-metrics/` (new library), `live-metrics/metrics_parser.py` (`build_mem_bandwidth_series()`, `build_inference_stats()`), `live-metrics/metrics_api.py`, `live-metrics/README.md` |
 
 ## 7. How to verify
 
 ```bash
-curl -s localhost:8000/inference-stats | jq '{device, status, p50, p95}'   # ai-ecg
-curl -s localhost:8083/inference-stats | jq '{device, status, p50, p95}'   # 3d-pose
-curl -s localhost:8084/inference-stats | jq '{device, status, p50, p95}'   # rppg
-curl -s localhost:8001/platform-telemetry | jq '.inference | map_values(.status)'
+curl -s localhost:8001/metrics | jq '.inference[] | {workload, model, device, status, p50, p95}'
 curl -s localhost:8001/metrics | jq '.mem_bandwidth[-1]'
+ls metrics/inference_*.json
 ```
 
 1. Bandwidth: run a memory-heavy load (for example `stress-ng --stream 4`). READ/WRITE

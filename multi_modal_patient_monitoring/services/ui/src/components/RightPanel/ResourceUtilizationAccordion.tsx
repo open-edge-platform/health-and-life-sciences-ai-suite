@@ -14,7 +14,7 @@ import {
 } from 'chart.js';
 import '../../assets/css/ResourceUtilizationAccordion.css';
 import '../../assets/css/RightPanel.css';
-import type { InferenceStats, PlatformTelemetry } from '../../services/api';
+import type { InferenceStats } from '../../services/api';
 
 ChartJS.register(
   CategoryScale,
@@ -42,7 +42,6 @@ const formatMs = (value?: number) => (value === undefined ? '--' : value.toFixed
 
 export function ResourceUtilizationAccordion() {
   const resourceMetrics = useAppSelector((state) => state.metrics.resources);
-  const telemetry: PlatformTelemetry = useAppSelector((state) => state.metrics.telemetry);
   const lastUpdated = useAppSelector((state) => state.metrics.lastUpdated);
   const hasMetricsSnapshot = lastUpdated !== null;
   
@@ -89,7 +88,7 @@ export function ResourceUtilizationAccordion() {
     },
   };
 
-  // Collector and model services send zone-less ISO timestamps in container time (UTC);
+  // The collector's own series are zone-less ISO timestamps in container time (UTC);
   // without a suffix the browser would read them as local time.
   const formatTimestamp = (ts: string) => {
     const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(ts);
@@ -190,20 +189,20 @@ export function ResourceUtilizationAccordion() {
     ],
   };
 
-  // Per-model inference latency (per-second averages, shared time axis)
-  const inferenceEntries: Array<[string, InferenceStats]> = Object.entries(telemetry.inference);
+  // Per-model inference latency (collector /metrics inference: per-second averages, shared time axis)
+  const inferenceEntries: InferenceStats[] = resourceData.inference ?? [];
   const latencyTimestamps = Array.from(
-    new Set(inferenceEntries.flatMap(([, stats]) => (stats.samples ?? []).map((s) => s[0])))
+    new Set(inferenceEntries.flatMap((stats) => (stats.samples ?? []).map((s) => s[0])))
   ).sort();
   const latencyChartData = {
     labels: latencyTimestamps.map(formatTimestamp),
     datasets: inferenceEntries
-      .filter(([, stats]) => (stats.samples ?? []).length > 0)
-      .map(([name, stats]) => {
+      .filter((stats) => (stats.samples ?? []).length > 0)
+      .map((stats) => {
         const byTimestamp = new Map(stats.samples!.map((s) => [s[0], s[1]] as [string, number]));
-        const color = MODEL_COLORS[name] ?? 'rgb(75, 192, 192)';
+        const color = MODEL_COLORS[stats.workload] ?? 'rgb(75, 192, 192)';
         return {
-          label: `${MODEL_LABELS[name] ?? name} · ${stats.device ?? ''}`,
+          label: `${MODEL_LABELS[stats.workload] ?? stats.workload} · ${stats.device ?? ''}`,
           data: latencyTimestamps.map((ts) => byTimestamp.get(ts) ?? null),
           borderColor: color,
           backgroundColor: color,
@@ -300,10 +299,10 @@ export function ResourceUtilizationAccordion() {
                   </tr>
                 </thead>
                 <tbody>
-                  {inferenceEntries.map(([name, stats]) => (
-                    <tr key={name}>
-                      <td>
-                        {MODEL_LABELS[name] ?? name}
+                  {inferenceEntries.map((stats) => (
+                    <tr key={`${stats.workload}/${stats.model}`}>
+                      <td title={stats.model}>
+                        {MODEL_LABELS[stats.workload] ?? stats.workload}
                         {stats.batch_size && stats.batch_size > 1 ? ` (batch ${stats.batch_size})` : ''}
                       </td>
                       <td>{stats.device || '--'}</td>

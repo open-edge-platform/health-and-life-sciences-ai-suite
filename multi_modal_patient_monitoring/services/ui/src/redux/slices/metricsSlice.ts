@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import type { PlatformTelemetry } from '../../services/api';
+import type { InferenceStats } from '../../services/api';
 
 interface MetricsState {
   platform: {
@@ -27,8 +27,8 @@ interface MetricsState {
     power: Array<[string, ...number[]]>;
     npu_utilization: Array<[string, number]>;
     mem_bandwidth: Array<[string, number, number]>;
+    inference: InferenceStats[];
   };
-  telemetry: PlatformTelemetry;
   lastUpdated: number | null;
 }
 
@@ -42,9 +42,7 @@ const initialState: MetricsState = {
     power: [],
     npu_utilization: [],
     mem_bandwidth: [],
-  },
-  telemetry: {
-    inference: {},
+    inference: [],
   },
   lastUpdated: null,
 };
@@ -67,17 +65,13 @@ const metricsSlice = createSlice({
       };
       state.lastUpdated = Date.now();
     },
-    setTelemetry: (state, action: PayloadAction<PlatformTelemetry>) => {
-      state.telemetry = action.payload;
-    },
     clearMetrics: (state) => {
       state.resources = initialState.resources;
-      state.telemetry = initialState.telemetry;
       state.lastUpdated = null;
     },
   },
 });
 
 // ADD setWorkloadDevices to exports:
-export const { setPlatformInfo, setWorkloadDevices, setMetrics, setTelemetry, clearMetrics } = metricsSlice.actions;
+export const { setPlatformInfo, setWorkloadDevices, setMetrics, clearMetrics } = metricsSlice.actions;
 export default metricsSlice.reducer;
