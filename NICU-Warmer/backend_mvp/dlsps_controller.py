@@ -8,7 +8,7 @@ import requests
 
 from backend_mvp.device_profiles import resolve_pipeline_settings
 
-# DLSPS 2026.3.0-rc2+ only accepts file:// sources under its resources directory.
+# DLSPS 2026.3.0+ only accepts file:// sources under its resources directory.
 DLSPS_MEDIA_DIR = "/home/pipeline-server/resources"
 
 

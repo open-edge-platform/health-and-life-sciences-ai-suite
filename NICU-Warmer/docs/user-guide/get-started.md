@@ -116,7 +116,7 @@ make run REGISTRY=false
 To pull a specific release tag:
 
 ```bash
-make run TAG=2026.3.0-rc3
+make run TAG=2026.3.0
 ```
 
 This pulls and starts 5 containers:
