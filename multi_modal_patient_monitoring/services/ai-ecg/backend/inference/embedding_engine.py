@@ -8,6 +8,7 @@ from openvino import opset13 as opset
 
 import load
 from inference.signal_classifier import classify_ecg
+from inference_metrics import instrument
 
 
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -82,7 +83,11 @@ class HubertECGInferenceEngine:
             except Exception as e:
                 print(f"[WARNING] Failed to fix SDPA attention mask: {e}")
 
-        self.compiled = self.core.compile_model(ov_model, self.device)
+        self.compiled = instrument(
+            self.core.compile_model(ov_model, self.device),
+            workload="ai-ecg",
+            model=os.path.splitext(os.path.basename(self.model_path))[0],
+        )
         self.output_port = self.compiled.output(0)
 
     def _prepare_input(self, ecg: np.ndarray, target_len: int = 5000) -> np.ndarray:
@@ -110,9 +115,9 @@ class HubertECGInferenceEngine:
         ecg = load.load_ecg(file_path)
         input_tensor = self._prepare_input(ecg)
 
-        start = time.time()
+        start = time.perf_counter()
         outputs = self.compiled([input_tensor])
-        infer_ms = (time.time() - start) * 1000.0
+        infer_ms = (time.perf_counter() - start) * 1000.0
 
         hidden = outputs[self.output_port]  # expected shape (1, T, D)
         # Mean-pool over time dimension to obtain a single embedding vector

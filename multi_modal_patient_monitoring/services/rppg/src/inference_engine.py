@@ -11,6 +11,7 @@ from typing import Dict, Any
 
 import numpy as np
 import openvino as ov
+from inference_metrics import instrument
 
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,12 @@ class InferenceEngine:
         self.output = self.compiled_model.output(0)
 
         logger.info("✓ OpenVINO model loaded successfully on device: %s", selected_device)
+        self.compiled_model = instrument(
+            self.compiled_model,
+            workload="rppg",
+            model=self.model_path.stem,
+            batch_size=self.batch_size,
+        )
         for idx, inp in enumerate(self.inputs):
             pshape = inp.get_partial_shape()
             logger.info("  Input[%d] name=%s shape=%s", idx, inp.get_any_name(), pshape)

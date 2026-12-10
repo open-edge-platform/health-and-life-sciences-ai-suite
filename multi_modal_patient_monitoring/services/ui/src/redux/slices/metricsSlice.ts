@@ -1,4 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import type { InferenceStats } from '../../services/api';
 
 interface MetricsState {
   platform: {
@@ -25,6 +26,8 @@ interface MetricsState {
     memory: Array<[string, number, number, number, number]>;
     power: Array<[string, ...number[]]>;
     npu_utilization: Array<[string, number]>;
+    mem_bandwidth: Array<[string, number, number]>;
+    inference: InferenceStats[];
   };
   lastUpdated: number | null;
 }
@@ -38,6 +41,8 @@ const initialState: MetricsState = {
     memory: [],
     power: [],
     npu_utilization: [],
+    mem_bandwidth: [],
+    inference: [],
   },
   lastUpdated: null,
 };

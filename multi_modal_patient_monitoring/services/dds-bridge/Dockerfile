@@ -26,8 +26,17 @@ COPY gradle ./gradle
 
 RUN chmod +x gradlew
 
-# Warm up Gradle wrapper + dependencies (prevents timeout later)
-RUN ./gradlew --no-daemon dependencies || true
+# The wrapper download happens before Gradle reads gradle.properties.
+RUN set -eu; \
+    if [ -n "${HTTP_PROXY:-}" ]; then \
+      proxy="${HTTP_PROXY#*://}"; \
+      export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dhttp.proxyHost=${proxy%%:*} -Dhttp.proxyPort=${proxy##*:}"; \
+    fi; \
+    if [ -n "${HTTPS_PROXY:-}" ]; then \
+      proxy="${HTTPS_PROXY#*://}"; \
+      export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dhttps.proxyHost=${proxy%%:*} -Dhttps.proxyPort=${proxy##*:}"; \
+    fi; \
+    ./gradlew --no-daemon dependencies || true
 
 # Copy full source
 COPY src ./src
@@ -40,7 +49,16 @@ RUN mkdir -p "$RTI_DDS_HOME/lib/java" && \
     cp libs/*.jar "$RTI_DDS_HOME/lib/java/" || true
 
 # Build
-RUN ./gradlew --no-daemon clean build
+RUN set -eu; \
+    if [ -n "${HTTP_PROXY:-}" ]; then \
+      proxy="${HTTP_PROXY#*://}"; \
+      export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dhttp.proxyHost=${proxy%%:*} -Dhttp.proxyPort=${proxy##*:}"; \
+    fi; \
+    if [ -n "${HTTPS_PROXY:-}" ]; then \
+      proxy="${HTTPS_PROXY#*://}"; \
+      export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dhttps.proxyHost=${proxy%%:*} -Dhttps.proxyPort=${proxy##*:}"; \
+    fi; \
+    ./gradlew --no-daemon clean build
 
 
 ############################

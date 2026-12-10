@@ -51,6 +51,12 @@ RUN /tmp/install_npu_drivers.sh
 
 RUN apt-get clean && rm -rf /tmp/install_gpu_drivers.sh /tmp/install_npu_drivers.sh && rm -rf /var/lib/apt/lists/* && rm -rf /tmp/* && rm -rf /root/.cachetmp/*
 
+# Per-model inference latency library from performance-tools (pip needs git for a git+https source).
+ARG INFERENCE_METRICS_SOURCE=git+https://github.com/intel-retail/performance-tools.git@main#subdirectory=inference-metrics
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir "${INFERENCE_METRICS_SOURCE}"
+
 # Copy proto definition
 COPY proto/ ./proto/
 
