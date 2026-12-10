@@ -174,11 +174,11 @@ For locally built images:
 make run REGISTRY=false DEVICE_SOURCE=sdc
 ```
 
-SDC mode starts the built-in bedside-device simulator, an SDC provider for each bed, and the
-SDC bridge consumer. The Central station view displays all discovered beds. `bed-01` also
+SDC mode starts the built-in bedside-device simulator, an SDC provider for each room, and the
+SDC bridge consumer. The Central station view displays all discovered rooms. `room-01` also
 publishes the live rPPG and AI-ECG results; additional rooms simulate bedside-monitor data.
-You can add rooms from the Central station UI after pressing **Start**, or create them at
-startup with `SDC_EXTRA_DEVICES=monitor,monitor,multimodal`.
+You can add rooms with **Add patient room** on the Central station page after pressing
+**Start**, or create them at startup with `SDC_EXTRA_DEVICES=room,room,room`.
 
 The provider and consumer must be able to discover each other on the LAN. Allow WS-Discovery
 multicast on UDP port `3702` and the SDC HTTP subscription traffic. If the host has multiple

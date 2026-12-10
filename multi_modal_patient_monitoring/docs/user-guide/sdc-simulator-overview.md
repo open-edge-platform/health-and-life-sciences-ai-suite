@@ -23,10 +23,11 @@ In MMPM, SDC replaces the OpenICE/DDS path as the source of bedside-monitor data
 | Customer value | What the demo shows |
 |---|---|
 | Interoperability | The application reads only standard codes and units. Any SDC device in the facility can feed it |
-| Plug and play | A new bed is discovered and shown within about 1–3 s, with no configuration |
-| Ward-scale consolidation | One edge box collects, normalizes and displays many beds (up to 16 by default) |
-| Multimodal devices | Standard monitors and camera-enabled monitors share one Central station screen |
-| AI at the edge | `bed-01` also carries rPPG (camera-based vitals) and AI-ECG results over SDC |
+| Plug and play | A new patient room is discovered and shown within about 1–3 s, with no configuration |
+| Ward-scale consolidation | One edge box collects, normalizes and displays many rooms (up to 16 by default) |
+| Multimodal rooms | Each room tile shows bedside vitals, waveforms and the room camera on one Central station screen |
+| AI at the edge | `room-01` also carries rPPG (camera-based vitals) and AI-ECG results over SDC |
+| Platform sizing | The Resource Utilization panel next to the rooms shows the load on the edge box |
 
 ## How SDC Works
 
@@ -57,7 +58,7 @@ sequenceDiagram
 
 1. **Discovery.** When a provider starts, it multicasts a WS-Discovery *Hello*. The Hello
    carries its endpoint reference (EPR, a stable `urn:uuid:` ID), its scopes (for example the
-   location `fac=...;poc=...;bed=...`) and the HTTP address of its services. A consumer can also
+   location `fac=...;poc=...;rm=...`) and the HTTP address of its services. A consumer can also
    multicast a *Probe* for medical devices, and every provider answers. When a provider stops,
    it sends *Bye*.
 2. **Description.** The consumer calls `GetMdib` and receives the provider's MDIB (Medical Device
@@ -78,19 +79,19 @@ device without vendor-specific drivers.
 
 MMPM does not need any real medical hardware. The `sdc-gateway` service contains a
 **built-in SDC simulator**, written with the open-source `sdc11073` Python library. Each
-simulated bed is a full SDC provider on the network. The rest of the application can't tell it
+simulated room is a full SDC provider on the network. The rest of the application can't tell it
 apart from a real device.
 
 ```mermaid
 flowchart LR
     subgraph GW["sdc-gateway (SDC providers)"]
-        SIM["Device simulator<br/>(one per bed)"]
+        SIM["Device simulator<br/>(one per room)"]
         RP["rPPG ingest<br/>gRPC :50061"]
         AE["AI-ECG poller"]
-        MDIB[("MDIB per bed<br/>bed-01 … bed-NN")]
+        MDIB[("MDIB per room<br/>room-01 … room-NN")]
         SIM --> MDIB
-        RP -->|bed-01 only| MDIB
-        AE -->|bed-01 only| MDIB
+        RP -->|room-01 only| MDIB
+        AE -->|room-01 only| MDIB
     end
     RPPG["rPPG service"] --> RP
     AIECG["AI-ECG service"] --> AE
@@ -104,13 +105,13 @@ The end-to-end architecture diagram is in
 
 ## How the Simulator Produces Data
 
-Each bed gets its own `DeviceSimulator` (`services/sdc-gateway/sdc_gateway/simulator.py`). It runs
-two threads that write into the bed's MDIB through `sdc11073` transactions. Each transaction
+Each room gets its own `DeviceSimulator` (`services/sdc-gateway/sdc_gateway/simulator.py`). It runs
+two threads that write into the room's MDIB through `sdc11073` transactions. Each transaction
 becomes an SDC report that every subscriber receives.
 
 ### Numerics (once per second)
 
-Each vital has its own baseline, picked at random when the bed is created, so the beds in a
+Each vital has its own baseline, picked at random when the room is created, so the rooms in a
 ward don't look identical. Each value then:
 
 1. drifts slowly around its baseline (a sine wave with a period of 1.5–5 minutes),
@@ -146,16 +147,17 @@ recordings, and they follow the current numerics:
 Beat and breath phases carry over from one chunk to the next, so the waveforms are continuous.
 When the heart rate drifts, the ECG and pulse speed up or slow down with it.
 
-### AI Data on the Primary Bed
+### AI Data on the Primary Room
 
-`bed-01` is a multimodal monitor that also publishes real AI results, not simulated ones:
+`room-01` is the primary room. Its multimodal monitor also publishes real AI results, not
+simulated ones:
 
 - **rPPG.** The rPPG service sends its heart rate, respiration rate and waveforms to the gateway
-  over gRPC (`:50061`). The gateway writes them into `bed-01`'s `vmd.rppg`.
+  over gRPC (`:50061`). The gateway writes them into `room-01`'s `vmd.rppg`.
 - **AI-ECG.** The gateway polls the AI-ECG service once per second and publishes the analysed
   strip (300 Hz), the rhythm label and the inference latency in `vmd.aiecg`.
 
-So `bed-01` shows how AI results computed at the edge can be packaged as standard SDC metrics.
+So `room-01` shows how AI results computed at the edge can be packaged as standard SDC metrics.
 
 ## How the AI Workloads Produce Data
 
@@ -167,7 +169,7 @@ flowchart LR
     V1["rPPG video<br/>(looped)"] --> R["rPPG<br/>MTTS-CAN"]
     F["ECG .mat files<br/>(cycled)"] --> E["AI-ECG<br/>HuBERT-ECG + rhythm rules"]
     V2["pose video<br/>(looped)"] --> P["3D pose<br/>human-pose-estimation-3d-0001"]
-    R -->|"gRPC :50061"| GW["sdc-gateway<br/>bed-01 MDIB"]
+    R -->|"gRPC :50061"| GW["sdc-gateway<br/>room-01 MDIB"]
     E -->|"polled every 1 s"| GW
     GW -->|SDC| BR[sdc-bridge] --> AG[Aggregator]
     P -->|"gRPC PoseFrame"| AG
@@ -187,7 +189,7 @@ and the aggregator polls AI-ECG itself.
 | Model | MTTS-CAN (Keras, converted to OpenVINO IR) on `RPPG_DEVICE` (default GPU). It extracts a pulse signal and a breathing signal from small changes in skin colour and motion |
 | Post-processing | Band-pass filters: 0.75–2.5 Hz for pulse and 0.1–0.5 Hz for breathing. The FFT peak gives the rate: HR = peak frequency × 60 (45–150 /min), and RR the same way (6–30 /min) |
 | Output | `HEART_RATE` and `RESP_RATE` with 30 Hz waveforms every 1 s, plus averages every 5 batches. Sent as gRPC `Vital` messages from device `rppg-001` |
-| SDC mode | Sent to `sdc-gateway` (`:50061`) and published in `bed-01`'s `vmd.rppg` |
+| SDC mode | Sent to `sdc-gateway` (`:50061`) and published in `room-01`'s `vmd.rppg` |
 | Control | Aggregator calls `POST :8084/start` or `/stop` |
 
 ### AI-ECG: Rhythm Analysis of Recorded ECGs
@@ -199,7 +201,7 @@ and the aggregator polls AI-ECG itself.
 | Model | HuBERT-ECG small (Hugging Face, converted to OpenVINO IR FP16) on `ECG_DEVICE`. The signal is truncated or zero-padded to 5000 samples. The model returns an embedding (a feature vector) and the inference time |
 | Rhythm label | Signal-processing rules in `inference/signal_classifier.py`, not the HuBERT model (see below) |
 | Output | JSON with `signal`, `result` (the label), `inference_ms`, `file` and `hubert_embedding` |
-| SDC mode | `sdc-gateway` polls once per second and publishes the strip, label and latency in `bed-01`'s `vmd.aiecg`. The aggregator polls `sdc-bridge` instead of the AI-ECG service |
+| SDC mode | `sdc-gateway` polls once per second and publishes the strip, label and latency in `room-01`'s `vmd.aiecg`. The aggregator polls `sdc-bridge` instead of the AI-ECG service |
 
 The rhythm rules work like this:
 
@@ -218,12 +220,53 @@ The rhythm rules work like this:
 | Model | Open Model Zoo `human-pose-estimation-3d-0001` (OpenVINO IR) on `POSE_3D_DEVICE` (default GPU). It outputs 2D and 3D positions of 19 joints for each person, with a confidence per joint |
 | Post-processing | Low-confidence poses are dropped. A rule in `pose_encoder.py` sets the activity from the shoulder–hip and hip–knee distances: Sitting, Standing, Walking or Moving |
 | Output | A gRPC `PoseFrame` per frame (people, joints, activity) to the aggregator (`:50051`), and an MJPEG video with the skeleton drawn on it at `:8085/video_feed` |
-| SDC mode | Unchanged. Pose data does not go through SDC. Multimodal beds publish the `:8085` video as their camera URL |
+| SDC mode | Unchanged. Pose data does not go through SDC. Rooms publish the `:8085` video as their camera URL |
 | Control | Aggregator calls `POST :8083/start` or `/stop` |
+
+## What a Patient Room Shows on the Central Station
+
+The **Central station** view is a nurse-station screen for a whole ward. **Add patient room**
+simulates connecting one more bedside monitor to the hospital network:
+
+1. The gateway creates a simulated monitor, `room-NN`, and announces it on the network as a
+   standard SDC medical device.
+2. `sdc-bridge` discovers it and subscribes to its data, usually within 1–3 s, with no
+   configuration.
+3. A new room tile appears.
+
+Each room tile shows:
+
+| Part of the tile | Content |
+|---|---|
+| Header | Room ID and a connection dot. **Multimodal** badge. **AI** and **Primary** badges on `room-01`. **Stale** badge when no update arrived for 5 s. A ✕ button removes the room (not available on `room-01`) |
+| Numerics | Heart rate, SpO2, respiration rate, arterial pressure, temperature and EtCO2 |
+| Waveforms | ECG lead II and CO2 |
+| Camera | The room camera image |
+
+The **Resource Utilization** panel is shown next to the room tiles, and is hidden while no
+tiles are shown. It charts CPU, GPU, NPU and memory. With a metrics collector that provides
+them, it also charts memory bandwidth and the inference latency of each AI model.
+
+What is real and what is simulated:
+
+| Item | Real or simulated |
+|---|---|
+| SDC discovery, device model, subscriptions and streaming | Real protocol traffic on the network |
+| Vitals and waveforms of every room | Simulated from formulas. Each room has its own random baselines |
+| Camera image | The same 3D-pose video in every room, unless `VIDEO_STREAM_URLS` lists more streams |
+| rPPG and AI-ECG results | Real AI inference, for `room-01` only |
+
+Adding a room adds simulated device data and network traffic. It does not start another AI
+pipeline, so GPU and NPU load and the inference latency do not change with the number of rooms.
+The view therefore shows how many devices one edge box can discover, collect and display, not
+how many rooms of AI inference it can run.
 
 ## Patient Monitor vs. Multimodal Monitor
 
-| | Patient monitor | Multimodal monitor |
+A patient room added from the UI has a multimodal monitor. The gateway can also create a plain
+patient monitor (type `monitor`), but only through the API or `SDC_EXTRA_DEVICES`.
+
+| | Patient monitor (`monitor`) | Multimodal monitor (`room` or `multimodal`) |
 |---|---|---|
 | Represents | Standard bedside monitor | Bedside monitor with a room camera |
 | SDC model | `MMPM Patient Monitor` | `MMPM Multimodal Monitor` |
@@ -311,14 +354,14 @@ the SDC-MM-Simulator.
 
 | | SDC-MM-Simulator / SDC-Dashboard | MMPM |
 |---|---|---|
-| Provider | SDC-MM-Simulator: one process per monitor, configured in YAML | `sdc-gateway`: many beds in one container, added and removed at run time |
+| Provider | SDC-MM-Simulator: one process per monitor, configured in YAML | `sdc-gateway`: many rooms in one container, added and removed at run time |
 | Consumer | SDC-Dashboard: desktop GUI, maps by **handle** | `sdc-bridge` + web UI: maps by **code**, so it does not depend on vendor handle names |
-| Handle names | `numeric.hr`, `wave.ecg_ii`, `string.video_stream_url`, ... | Same names, so SDC-Dashboard-style consumers can read MMPM beds |
-| Numerics | Normal-distribution jitter around fixed baselines | Per-bed random baselines with slow drift and jitter |
+| Handle names | `numeric.hr`, `wave.ecg_ii`, `string.video_stream_url`, ... | Same names, so SDC-Dashboard-style consumers can read MMPM rooms |
+| Numerics | Normal-distribution jitter around fixed baselines | Per-room random baselines with slow drift and jitter |
 | Waveforms | Coefficient tables, optional PhysioNet playback, 25 reports/s | Formula-based shapes, 5 reports/s (200 ms chunks) |
 | Blood pressure | NIBP (cuff) codes, updated every 60 s | Arterial-line codes, updated every second |
-| AI | rPPG and HuBERT-ECG inside the simulator | rPPG, AI-ECG and 3D pose run as separate MMPM services. `bed-01` publishes rPPG and AI-ECG |
-| Bed selection | Any medical device found | Only providers whose location facility is `MMPM` (`SDC_FACILITY`) |
+| AI | rPPG and HuBERT-ECG inside the simulator | rPPG, AI-ECG and 3D pose run as separate MMPM services. `room-01` publishes rPPG and AI-ECG |
+| Device selection | Any medical device found | Only providers whose location facility is `MMPM` (`SDC_FACILITY`) |
 
 The SDC-MM-Simulator uses some different codes from MMPM, for example `150324` for heart rate,
 where MMPM uses `147842`. It also doesn't set the `MMPM` location. So `sdc-bridge` does not show
@@ -330,22 +373,22 @@ and setting its location to `fac=MMPM` would be needed.
 1. Start the application in SDC mode:
 
    ```bash
-   make run REGISTRY=false DEVICE_SOURCE=sdc SDC_EXTRA_DEVICES=monitor,multimodal
+   make run REGISTRY=false DEVICE_SOURCE=sdc SDC_EXTRA_DEVICES=room,room
    ```
 
 2. Open the UI at `http://<host-ip>:3000` and press **Start**.
-3. **Workload view.** The device card shows `bed-01`'s vitals and waveforms, which now arrive
+3. **Workload view.** The device card shows `room-01`'s vitals and waveforms, which now arrive
    over SDC instead of OpenICE. rPPG, AI-ECG and 3D pose work as before.
-4. **Central station view.** Every bed has a tile with live vitals and waveforms. Multimodal
-   beds show the camera image.
-5. Click **+ Patient monitor** or **+ Multimodal monitor**. A new SDC provider starts, announces
+4. **Central station view.** Every room has a tile with live vitals, waveforms and the
+   room camera image.
+5. Click **Add patient room**. A new SDC provider starts, announces
    itself on the network, and appears as a tile within about 1–3 s. No configuration is needed.
 6. Click **✕** on a tile. The provider leaves the network and the tile disappears.
 7. Optional: show that the data is really SDC traffic.
 
    ```bash
-   docker logs sdc-bridge | grep subscribed   # one line per discovered bed
-   curl -s http://localhost:8092/beds         # beds the SDC consumer is subscribed to
+   docker logs sdc-bridge | grep subscribed   # one line per discovered room
+   curl -s http://localhost:8092/beds         # rooms the SDC consumer is subscribed to
    ```
 
 ## Talking Points
@@ -356,5 +399,5 @@ and setting its location to `fac=MMPM` would be needed.
   streaming are real SDC. Only the physiological signals are synthetic.
 - **Edge AI as a device.** rPPG and AI-ECG results are published as SDC metrics, so other SDC
   systems can use them too.
-- **Limitation.** Added beds carry vitals and a camera link only. AI inference runs for
-  `bed-01` only.
+- **Limitation.** Added rooms carry simulated vitals and a camera link only. AI inference runs for
+  `room-01` only.
