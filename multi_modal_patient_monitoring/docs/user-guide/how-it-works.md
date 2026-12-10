@@ -4,10 +4,6 @@ This section describes the overall architecture of the Multi‑modal Patient Mon
 
 ## High‑level Architecture
 
-![MMPM end-to-end HLD](./_assets/hld-sdc-e2e-flow.png)
-
-[Editable SVG](./_assets/hld-sdc-e2e-flow.svg)
-
 At a high level, the system is composed of several microservices that work together to ingest
 patient signals and video, run AI models on Intel hardware (CPU, GPU, and NPU), aggregate
 results, and expose them to a UI for clinicians.

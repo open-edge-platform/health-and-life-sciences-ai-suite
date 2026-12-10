@@ -1,11 +1,11 @@
-# SDC Device Source (IEEE 11073 SDC)
+# Use IEEE 11073 SDC as Bedside Device Source
 
 The application can get bedside-monitor data from either of two sources:
 
 | `DEVICE_SOURCE` | Device data path | Services started |
 |---|---|---|
 | `openice` (default) | OpenICE simulators → DDS → `dds-bridge` → aggregator | `mdpnp`, `dds-bridge` |
-| `sdc` | SDC device simulator → `sdc-gateway` → SDC → `sdc-bridge` → aggregator | `sdc-gateway`, `sdc-bridge` |
+| `sdc` | Service-oriented Device Connectivity (SDC) device simulator → `sdc-gateway` → SDC → `sdc-bridge` → aggregator | `sdc-gateway`, `sdc-bridge` |
 
 Both paths deliver the same metrics to the aggregator under the same names. The single-patient
 workload view therefore works the same in either mode. SDC mode also adds several simulated patient
