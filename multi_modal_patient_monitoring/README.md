@@ -49,7 +49,9 @@ Before running `make run`, place source models in these exact paths:
 
 At a high level, the system is composed of several microservices that work together to ingest patient signals and video, run AI models on Intel hardware (CPU, GPU, and NPU), aggregate results, and expose them to a UI for clinicians.
 
-![MMPM end-to-end HLD](./docs/user-guide/_assets/hld-sdc-e2e-flow.svg)
+![MMPM end-to-end HLD](./docs/user-guide/_assets/hld-sdc-e2e-flow.png)
+
+[Editable SVG](./docs/user-guide/_assets/hld-sdc-e2e-flow.svg)
 
 For details, see [How it Works](./docs/user-guide/how-it-works.md).
 

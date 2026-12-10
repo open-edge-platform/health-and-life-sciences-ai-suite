@@ -28,7 +28,9 @@ data comes from the SDC gateway's built-in simulator.
 
 ## Architecture
 
-![MMPM HLD: end-to-end flow for OpenICE and SDC modes](./_assets/hld-sdc-e2e-flow.svg)
+![MMPM HLD: end-to-end flow for OpenICE and SDC modes](./_assets/hld-sdc-e2e-flow.png)
+
+[Editable SVG](./_assets/hld-sdc-e2e-flow.svg)
 
 1. **Producers**
    - The SDC device simulator inside `sdc-gateway` replaces the OpenICE simulated monitor. For
