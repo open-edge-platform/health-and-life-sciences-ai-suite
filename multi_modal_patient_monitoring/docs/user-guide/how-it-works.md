@@ -4,8 +4,6 @@ This section describes the overall architecture of the Multi‑modal Patient Mon
 
 ## High‑level Architecture
 
-![System design](./_assets/system-design.png)
-
 At a high level, the system is composed of several microservices that work together to ingest
 patient signals and video, run AI models on Intel hardware (CPU, GPU, and NPU), aggregate
 results, and expose them to a UI for clinicians.

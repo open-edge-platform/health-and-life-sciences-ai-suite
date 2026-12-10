@@ -57,6 +57,8 @@ orchestrated, monitored, and visualized in a clinical-style scenario.
 
 Get Started <get-started.md>
 How It Works <how-it-works.md>
+Simulate Patient Rooms <sdc-simulator-overview.md>
+Use SDC as Device Source <sdc-device-source.md>
 Release Notes <release-notes.md>
 
 :::
