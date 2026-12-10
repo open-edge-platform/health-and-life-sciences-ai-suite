@@ -61,6 +61,7 @@ Get Started <get-started.md>
 How It Works <how-it-works.md>
 Simulate Patient Rooms <sdc-simulator-overview.md>
 Use SDC as Device Source <sdc-device-source.md>
+Inference and Platform Metrics <inference-and-platform-metrics.md>
 Release Notes <release-notes.md>
 
 :::
