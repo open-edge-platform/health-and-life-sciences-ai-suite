@@ -14,6 +14,7 @@ from pathlib import Path
 import openvino as ov
 
 from engine3js import parse_poses
+from inference_metrics import instrument
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,11 @@ class PoseInference:
             self._configure_device_properties(device, device_properties)
     
         try:
-            self.compiled_model = self.core.compile_model(str(self.model_path), device)
+            self.compiled_model = instrument(
+                self.core.compile_model(str(self.model_path), device),
+                workload="3d-pose",
+                model=self.model_path.stem,
+            )
             self.device = device
             logger.info(f"✓ 3D pose model loaded successfully on {device}")
             print(f"[INFO] ✓ Successfully loaded model on {device}")

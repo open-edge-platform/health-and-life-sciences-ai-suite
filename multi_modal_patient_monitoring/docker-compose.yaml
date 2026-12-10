@@ -39,13 +39,18 @@ services:
       - WORKLOAD_TYPE=mdpnp
       - GRPC_PORT=50051
       - HTTP_PORT=8001
+      # Device source control endpoint: dds-bridge (:8082, openice) or sdc-bridge (:8092, sdc).
+      - DDS_BRIDGE_CONTROL_URL=${DEVICE_CONTROL_URL:-http://localhost:8082}
+      # SDC only: sdc-gateway device-management API (add/remove simulated beds).
+      - SDC_GATEWAY_URL=http://localhost:8093
+      - AI_ECG_URL=${AGGREGATOR_AI_ECG_URL:-http://localhost:8000/predict_stream_next}
     network_mode: "host"
     
   metrics-collector:
-    # Live-metrics HTTP API (CPU/GPU/NPU/memory/power on :9000) lives upstream in
+    # Live-metrics HTTP API (CPU/GPU/NPU/memory/power/memory bandwidth/inference latency on :9000) lives upstream in
     # intel-retail/performance-tools and is published as intel/retail-benchmark,
     # so we consume that image directly -- no local build required.
-    image: intel/retail-benchmark:${TAG}
+    image: intel/retail-benchmark:local
     container_name: metrics-collector
     privileged: true
     pid: host
@@ -75,6 +80,7 @@ services:
         NO_PROXY: ${NO_PROXY}
     image: intel/hl-ai-mdpnp:${TAG}
     container_name: mdpnp
+    profiles: ["openice"]
     network_mode: "host"
     depends_on:
         patient-monitoring-assets:
@@ -92,6 +98,7 @@ services:
         NO_PROXY: ${NO_PROXY}
     image: intel/hl-ai-dds-bridge:${TAG}
     container_name: dds-bridge
+    profiles: ["openice"]
     environment:
       - GRPC_HOST=localhost
       - GRPC_PORT=50051
@@ -105,6 +112,58 @@ services:
         condition: service_started
     network_mode: "host"
 
+  # IEEE 11073 SDC device path (DEVICE_SOURCE=sdc): SDC provider + SDC consumer feeding the aggregator.
+  sdc-gateway:
+    build:
+      context: ./services/sdc-gateway
+      dockerfile: Dockerfile
+      args:
+        HTTP_PROXY: ${HTTP_PROXY}
+        HTTPS_PROXY: ${HTTPS_PROXY}
+        NO_PROXY: ${NO_PROXY}
+    image: intel/hl-ai-sdc-gateway:${TAG}
+    container_name: sdc-gateway
+    profiles: ["sdc"]
+    network_mode: "host"
+    environment:
+      - SDC_BIND_IP=${SDC_BIND_IP:-}
+      - SDC_SSL_DIR=${SDC_SSL_DIR:-}
+      - RPPG_GRPC_PORT=50061
+      - AI_ECG_URL=http://localhost:8000/predict_stream_next
+      - SDC_FACILITY=${SDC_FACILITY:-MMPM}
+      - SDC_EXTRA_DEVICES=${SDC_EXTRA_DEVICES:-}
+      - SDC_MAX_DEVICES=${SDC_MAX_DEVICES:-16}
+      # Empty = the 3D-pose MJPEG stream on this host (http://<host>:8085/video_feed).
+      - VIDEO_STREAM_URLS=${VIDEO_STREAM_URLS:-}
+      # Device-management API; localhost only (no authentication).
+      - SDC_MGMT_HOST=127.0.0.1
+      - SDC_MGMT_PORT=8093
+
+  sdc-bridge:
+    build:
+      context: ./services/sdc-bridge
+      dockerfile: Dockerfile
+      args:
+        HTTP_PROXY: ${HTTP_PROXY}
+        HTTPS_PROXY: ${HTTPS_PROXY}
+        NO_PROXY: ${NO_PROXY}
+    image: intel/hl-ai-sdc-bridge:${TAG}
+    container_name: sdc-bridge
+    profiles: ["sdc"]
+    network_mode: "host"
+    environment:
+      - SDC_BIND_IP=${SDC_BIND_IP:-}
+      - SDC_SSL_DIR=${SDC_SSL_DIR:-}
+      - GRPC_HOST=localhost
+      - GRPC_PORT=50051
+      - CONTROL_PORT=8092
+      - SDC_FACILITY=${SDC_FACILITY:-MMPM}
+    depends_on:
+      patient-monitoring-aggregator:
+        condition: service_started
+      sdc-gateway:
+        condition: service_started
+
   ai-ecg:
     build:
       context: ./services/ai-ecg/backend
@@ -114,6 +173,8 @@ services:
         HTTP_PROXY: ${HTTP_PROXY}
         HTTPS_PROXY: ${HTTPS_PROXY}
         NO_PROXY: ${NO_PROXY}
+        # Optional: set in the environment to install inference-metrics from another repo or branch.
+        INFERENCE_METRICS_SOURCE:
     image: intel/hl-ai-ecg:${TAG}
     container_name: ai-ecg
     network_mode: "host"
@@ -124,11 +185,14 @@ services:
         condition: service_started
     environment:
       - ECG_DEVICE=${ECG_DEVICE:-}  
+      # Per-model latency snapshots for the metrics-collector (GET /metrics "inference").
+      - INFERENCE_METRICS_DIR=/metrics
     env_file:
       - ./configs/device.env  
     volumes:
       - ./models:/models
       - ./videos:/videos
+      - ./metrics:/metrics
     devices:
       - "/dev/dri:/dev/dri"
     group_add:
@@ -143,6 +207,7 @@ services:
           HTTPS_PROXY: ${HTTPS_PROXY}
           NO_PROXY: ${NO_PROXY}
           INSTALL_DRIVER_VERSION: "26.27.39122"
+          INFERENCE_METRICS_SOURCE:
       image: intel/hl-ai-3dpose:${TAG}
       container_name: 3dpose-estimation
       network_mode: "host"
@@ -155,6 +220,7 @@ services:
         - DEPLOYMENT_ENV=production
         - POSE_3D_DEVICE=${POSE_3D_DEVICE:-GPU}
         - CONTROL_PORT=8083     
+        - INFERENCE_METRICS_DIR=/metrics
       env_file:
         - ./configs/device.env
       depends_on:
@@ -165,6 +231,7 @@ services:
       volumes:
         - ./models:/models
         - ./videos:/videos 
+        - ./metrics:/metrics
       devices:
         - "/dev/dri:/dev/dri"
       group_add:
@@ -178,6 +245,7 @@ services:
         HTTP_PROXY: ${HTTP_PROXY}
         HTTPS_PROXY: ${HTTPS_PROXY}
         NO_PROXY: ${NO_PROXY}
+        INFERENCE_METRICS_SOURCE:
     image: intel/hl-ai-rppg:${TAG}
     container_name: rppg
     network_mode: "host"
@@ -186,13 +254,20 @@ services:
         condition: service_completed_successfully
       patient-monitoring-aggregator:
           condition: service_started  
+      sdc-gateway:
+        condition: service_started
+        required: false
     environment:
       - RPPG_DEVICE=${RPPG_DEVICE:-}  
+      # 50051 = aggregator (openice); 50061 = sdc-gateway (sdc).
+      - AGGREGATOR_PORT=${RPPG_AGGREGATOR_PORT:-50051}
+      - INFERENCE_METRICS_DIR=/metrics
     env_file:
       - ./configs/device.env  
     volumes:
       - ./models:/models
       - ./videos:/videos
+      - ./metrics:/metrics
     devices:
       - "/dev/dri:/dev/dri" 
     group_add:
@@ -220,8 +295,13 @@ services:
         condition: service_started
       mdpnp:
         condition: service_started
+        required: false
       dds-bridge:
         condition: service_started
+        required: false
+      sdc-bridge:
+        condition: service_started
+        required: false
       ai-ecg:
         condition: service_started
       3dpose-estimation:
