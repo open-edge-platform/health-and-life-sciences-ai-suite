@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3600" height="2400" viewBox="0 0 3600 2400" role="img" aria-labelledby="title desc">
+  <title id="title">MMPM SDC end-to-end HLD</title>
+  <desc id="desc">High-level MMPM data flow in OpenICE and SDC modes.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#526477"/>
+    </marker>
+    <style>
+      .heading{font:700 36px sans-serif;fill:#1f3f5f}.panelTitle{font:700 26px sans-serif;fill:#b35400}.boxTitle{font:700 23px sans-serif;fill:#1b2b3a}.detail{font:18px sans-serif;fill:#465e70}.small{font:16px sans-serif;fill:#526477}.line{fill:none;stroke:#526477;stroke-width:3;marker-end:url(#arrow)}
+      .box{fill:#fff;stroke:#8ca2b3;stroke-width:2}.both{fill:#ddebf7}.mode{fill:#e2efda}.input{fill:#fdebd7}.optional{fill:#f4f4f4;stroke-dasharray:10 7}
+    </style>
+  </defs>
+  <rect width="3600" height="2400" fill="#f7fafc"/>
+  <text x="60" y="68" class="heading">MMPM data flow by device source - HLD</text>
+
+  <rect x="40" y="120" width="3520" height="1070" rx="18" fill="#f4f9fd" stroke="#b6d4e8" stroke-width="3"/>
+  <text x="70" y="170" class="panelTitle">A. OpenICE mode (default)</text>
+  <text x="70" y="208" class="small">Only mdpnp/bedside devices use OpenICE/DDS. rPPG, AI-ECG and 3D pose produce their own data.</text>
+
+  <rect x="70" y="280" width="520" height="190" rx="14" class="box input"/><text x="330" y="330" text-anchor="middle" class="boxTitle">OpenICE device simulators</text><text x="330" y="375" text-anchor="middle" class="detail">ECG, CO2 and IBP</text><text x="330" y="420" text-anchor="middle" class="detail">numerics and waveforms</text>
+  <path d="M590 375 H760" class="line"/><text x="675" y="355" text-anchor="middle" class="small">DDS</text>
+  <rect x="760" y="280" width="500" height="190" rx="14" class="box mode"/><text x="1010" y="330" text-anchor="middle" class="boxTitle">mdpnp / dds-bridge</text><text x="1010" y="375" text-anchor="middle" class="detail">OpenICE DDS to gRPC Vital</text><text x="1010" y="420" text-anchor="middle" class="detail">control API :8082</text>
+
+  <rect x="70" y="560" width="520" height="170" rx="14" class="box input"/><text x="330" y="610" text-anchor="middle" class="boxTitle">Face video</text><text x="330" y="650" text-anchor="middle" class="detail">looped input</text>
+  <path d="M590 645 H760" class="line"/><rect x="760" y="560" width="500" height="170" rx="14" class="box both"/><text x="1010" y="610" text-anchor="middle" class="boxTitle">rPPG service</text><text x="1010" y="650" text-anchor="middle" class="detail">MTTS-CAN / HR / RR / waves</text>
+
+  <rect x="70" y="775" width="520" height="170" rx="14" class="box input"/><text x="330" y="825" text-anchor="middle" class="boxTitle">ECG recordings</text><text x="330" y="865" text-anchor="middle" class="detail">.mat files cycled</text>
+  <path d="M590 860 H760" class="line"/><rect x="760" y="775" width="500" height="170" rx="14" class="box both"/><text x="1010" y="825" text-anchor="middle" class="boxTitle">AI-ECG service :8000</text><text x="1010" y="865" text-anchor="middle" class="detail">HuBERT-ECG / rhythm / strip</text>
+
+  <rect x="70" y="990" width="520" height="170" rx="14" class="box input"/><text x="330" y="1040" text-anchor="middle" class="boxTitle">Pose video</text><text x="330" y="1080" text-anchor="middle" class="detail">looped input</text>
+  <path d="M590 1075 H760" class="line"/><rect x="760" y="990" width="500" height="170" rx="14" class="box both"/><text x="1010" y="1040" text-anchor="middle" class="boxTitle">3D pose service</text><text x="1010" y="1080" text-anchor="middle" class="detail">joints / activity</text>
+
+  <path d="M1260 375 H1840" class="line"/><text x="1450" y="355" text-anchor="middle" class="small">gRPC Vital</text>
+  <path d="M1260 645 H1840" class="line"/><text x="1450" y="625" text-anchor="middle" class="small">gRPC Vital (direct)</text>
+  <path d="M1260 860 H1840" class="line"/><text x="1450" y="840" text-anchor="middle" class="small">HTTP; aggregator polls every 1 s</text>
+  <path d="M1260 1075 H1840" class="line"/><text x="1450" y="1055" text-anchor="middle" class="small">gRPC PoseFrame</text>
+  <path d="M1260 1140 C1440 1200 2060 1200 1840 1170" class="line"/><text x="1530" y="1190" text-anchor="middle" class="small">MJPEG :8085 to UI</text>
+
+  <rect x="1840" y="500" width="650" height="430" rx="16" class="box both"/><text x="2165" y="560" text-anchor="middle" class="boxTitle">Aggregator :50051 / :8001</text><text x="2165" y="610" text-anchor="middle" class="detail">receives OpenICE device vitals</text><text x="2165" y="650" text-anchor="middle" class="detail">receives rPPG and 3D pose</text><text x="2165" y="690" text-anchor="middle" class="detail">polls and broadcasts AI-ECG</text><text x="2165" y="735" text-anchor="middle" class="detail">SSE /events; control APIs</text><text x="2165" y="785" text-anchor="middle" class="detail">proxies metrics and platform info</text>
+  <path d="M2490 715 H2770" class="line"/><rect x="2770" y="520" width="650" height="390" rx="16" class="box both"/><text x="3095" y="580" text-anchor="middle" class="boxTitle">UI :3000</text><text x="3095" y="630" text-anchor="middle" class="detail">Workload view / waveforms</text><text x="3095" y="670" text-anchor="middle" class="detail">resource utilization</text><text x="3095" y="710" text-anchor="middle" class="detail">pose video</text>
+
+  <rect x="40" y="1260" width="3520" height="1040" rx="18" fill="#f7fcf3" stroke="#aac494" stroke-width="3"/>
+  <text x="70" y="1310" class="panelTitle">B. SDC mode (DEVICE_SOURCE=sdc)</text>
+  <text x="70" y="1348" class="small">Rooms, rPPG and AI-ECG enter by SDC. mdpnp/dds-bridge are not started; 3D pose stays direct.</text>
+
+  <rect x="70" y="1415" width="520" height="190" rx="14" class="box input"/><text x="330" y="1465" text-anchor="middle" class="boxTitle">Patient rooms</text><text x="330" y="1505" text-anchor="middle" class="detail">room-01 primary; room-NN added at run time</text><text x="330" y="1545" text-anchor="middle" class="detail">type: room / monitor / multimodal</text>
+
+  <rect x="760" y="1395" width="720" height="650" rx="16" class="box mode"/><text x="1120" y="1450" text-anchor="middle" class="boxTitle">sdc-gateway (SDC providers)</text>
+  <rect x="790" y="1480" width="660" height="125" rx="12" class="box"/><text x="1120" y="1520" text-anchor="middle" class="boxTitle">Device simulator</text><text x="1120" y="1560" text-anchor="middle" class="detail">vitals and waveforms, one per room</text>
+  <rect x="790" y="1625" width="660" height="125" rx="12" class="box"/><text x="1120" y="1665" text-anchor="middle" class="boxTitle">rPPG ingest - room-01</text><text x="1120" y="1705" text-anchor="middle" class="detail">gRPC Vital server :50061</text>
+  <rect x="790" y="1770" width="660" height="125" rx="12" class="box"/><text x="1120" y="1810" text-anchor="middle" class="boxTitle">AI-ECG poller - room-01</text><text x="1120" y="1850" text-anchor="middle" class="detail">polls :8000 every 1 s</text>
+  <text x="1120" y="1980" text-anchor="middle" class="detail">One SDC provider / MDIB per room</text>
+  <path d="M590 1510 H760" class="line"/><text x="675" y="1490" text-anchor="middle" class="small">create / start</text>
+
+  <rect x="70" y="1775" width="520" height="170" rx="14" class="box input"/><text x="330" y="1825" text-anchor="middle" class="boxTitle">Face and pose video</text><text x="330" y="1865" text-anchor="middle" class="detail">rPPG and 3D pose inputs</text>
+  <rect x="760" y="1920" width="720" height="170" rx="14" class="box both"/><text x="1120" y="1970" text-anchor="middle" class="boxTitle">AI workloads</text><text x="1120" y="2010" text-anchor="middle" class="detail">rPPG + AI-ECG + 3D pose</text>
+
+  <rect x="1630" y="1395" width="620" height="420" rx="16" class="box mode"/><text x="1940" y="1455" text-anchor="middle" class="boxTitle">sdc-bridge :8092</text><text x="1940" y="1505" text-anchor="middle" class="detail">SDC consumer / all rooms</text><text x="1940" y="1550" text-anchor="middle" class="detail">WS-Discovery UDP 3702</text><text x="1940" y="1595" text-anchor="middle" class="detail">GetMdib / subscribe / HTTP</text><text x="1940" y="1640" text-anchor="middle" class="detail">maps SDC metrics to gRPC Vital</text><text x="1940" y="1685" text-anchor="middle" class="detail">control API / AI-ECG API</text>
+  <path d="M1480 1720 H1630" class="line"/><text x="1555" y="1700" text-anchor="middle" class="small">IEEE 11073 SDC</text>
+
+  <rect x="1630" y="1880" width="620" height="170" rx="14" class="box optional"/><text x="1940" y="1925" text-anchor="middle" class="boxTitle">Other SDC consumer</text><text x="1940" y="1970" text-anchor="middle" class="detail">for example SDC-Dashboard</text>
+  <path d="M1480 1965 H1630" class="line"/>
+
+  <rect x="2440" y="1500" width="650" height="430" rx="16" class="box both"/><text x="2765" y="1560" text-anchor="middle" class="boxTitle">Aggregator :50051 / :8001</text><text x="2765" y="1610" text-anchor="middle" class="detail">receives gRPC device / rPPG / pose data</text><text x="2765" y="1650" text-anchor="middle" class="detail">receives AI-ECG results by bridge API</text><text x="2765" y="1690" text-anchor="middle" class="detail">adds room ID / primary metadata</text><text x="2765" y="1730" text-anchor="middle" class="detail">SSE /events / control / metrics</text>
+  <path d="M2250 1720 H2440" class="line"/><text x="2350" y="1698" text-anchor="middle" class="small">gRPC Vital</text>
+
+  <rect x="3190" y="1500" width="300" height="430" rx="16" class="box both"/><text x="3340" y="1560" text-anchor="middle" class="boxTitle">UI :3000</text><text x="3340" y="1610" text-anchor="middle" class="detail">room-01 view</text><text x="3340" y="1650" text-anchor="middle" class="detail">Central station</text><text x="3340" y="1690" text-anchor="middle" class="detail">resource panel</text><text x="3340" y="1730" text-anchor="middle" class="detail">pose MJPEG</text>
+  <path d="M3090 1715 H3190" class="line"/><text x="3140" y="1695" text-anchor="middle" class="small">SSE / REST</text>
+
+  <text x="60" y="2350" class="small">Arrows show data flow. 3D pose and the UI pose video are direct in both modes. rPPG and AI-ECG use the selected device-source route; SDC mode adds room-level vitals.</text>
+</svg>
