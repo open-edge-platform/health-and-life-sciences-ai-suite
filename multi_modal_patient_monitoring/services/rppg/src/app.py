@@ -17,7 +17,7 @@ from .preprocessor import Preprocessor
 from .inference_engine import InferenceEngine
 from .postprocessor import SignalPostprocessor
 from .grpc_client import RPPGGRPCClient
-from .controller_start_stop import start_control_server, is_streaming_enabled
+from .controller_start_stop import start_control_server, start_streaming, is_streaming_enabled
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(name)s: %(message)s')
 logger = logging.getLogger(__name__)
@@ -71,10 +71,12 @@ class RPPGService:
         aggregator_host = os.getenv("AGGREGATOR_HOST", self.config['aggregator']['host'])
         aggregator_port = int(os.getenv("AGGREGATOR_PORT", str(self.config['aggregator']['port'])))
 
+        # ROOM_ID is set only in the worker process of an extra patient room.
+        room_id = os.getenv("ROOM_ID")
         self.grpc_client = RPPGGRPCClient(
             aggregator_host=aggregator_host,
             aggregator_port=aggregator_port,
-            device_id="rppg-001"
+            device_id=f"rppg-{room_id}" if room_id else "rppg-001"
         )
         
         self.running = True
@@ -162,11 +164,15 @@ class RPPGService:
 
 
 def main():
-    # Start control server in background thread
-    control_thread = threading.Thread(target=start_control_server, daemon=True)
-    control_thread.start()
-    control_port = os.getenv("RPPG_CONTROL_PORT", "8084")
-    logger.info(f"RPPG control server started on port {control_port}")
+    if os.getenv("ROOM_ID"):
+        # Room worker: the main rPPG process owns the control API and starts/stops this process.
+        start_streaming()
+    else:
+        # Start control server in background thread
+        control_thread = threading.Thread(target=start_control_server, daemon=True)
+        control_thread.start()
+        control_port = os.getenv("RPPG_CONTROL_PORT", "8084")
+        logger.info(f"RPPG control server started on port {control_port}")
 
     config_path = sys.argv[1] if len(sys.argv) > 1 else "config.yaml"
     service = RPPGService(config_path)

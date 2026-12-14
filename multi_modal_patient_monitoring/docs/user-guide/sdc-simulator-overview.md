@@ -24,10 +24,10 @@ In MMPM, SDC replaces the OpenICE/DDS path as the source of bedside-monitor data
 |---|---|
 | Interoperability | The application reads only standard codes and units. Any SDC device in the facility can feed it |
 | Plug and play | A new patient room is discovered and shown within about 1–3 s, with no configuration |
-| Ward-scale consolidation | One edge box collects, normalizes and displays many rooms (up to 16 by default) |
+| Ward-scale consolidation | One edge box collects, normalizes and displays many rooms (up to 32 by default) |
 | Multimodal rooms | Each room tile shows bedside vitals, waveforms and the room camera on one Central station screen |
-| AI at the edge | `room-01` also carries rPPG (camera-based vitals) and AI-ECG results over SDC |
-| Platform sizing | The Resource Utilization panel next to the rooms shows the load on the edge box |
+| AI at the edge | Every patient room runs its own rPPG (camera-based vitals), AI-ECG and 3D-pose inference, and carries the rPPG and AI-ECG results over SDC |
+| Platform sizing | Each added room adds real AI load. The Resource Utilization panel next to the rooms shows how the edge box copes |
 
 ## How SDC Works
 
@@ -87,14 +87,14 @@ flowchart LR
     subgraph GW["sdc-gateway (SDC providers)"]
         SIM["Device simulator<br/>(one per room)"]
         RP["rPPG ingest<br/>gRPC :50061"]
-        AE["AI-ECG poller"]
+        AE["AI-ECG pollers<br/>(one per AI room)"]
         MDIB[("MDIB per room<br/>room-01 … room-NN")]
         SIM --> MDIB
-        RP -->|room-01 only| MDIB
-        AE -->|room-01 only| MDIB
+        RP -->|by room| MDIB
+        AE -->|by room| MDIB
     end
-    RPPG["rPPG service"] --> RP
-    AIECG["AI-ECG service"] --> AE
+    RPPG["rPPG service<br/>(one worker per AI room)"] --> RP
+    AIECG["AI-ECG service<br/>(one worker per AI room)"] --> AE
     MDIB <-->|"WS-Discovery (UDP 3702)<br/>GetMdib, subscriptions (HTTP)"| BR["sdc-bridge<br/>(SDC consumer)"]
     BR -->|gRPC Vital| AG["Aggregator :50051"]
     AG -->|SSE| UI["UI<br/>workload view + Central station"]
@@ -147,17 +147,21 @@ recordings, and they follow the current numerics:
 Beat and breath phases carry over from one chunk to the next, so the waveforms are continuous.
 When the heart rate drifts, the ECG and pulse speed up or slow down with it.
 
-### AI Data on the Primary Room
+### AI Data on the Patient Rooms
 
-`room-01` is the primary room. Its multimodal monitor also publishes real AI results, not
-simulated ones:
+Every patient room (multimodal monitor) also publishes real AI results, not simulated ones:
 
-- **rPPG.** The rPPG service sends its heart rate, respiration rate and waveforms to the gateway
-  over gRPC (`:50061`). The gateway writes them into `room-01`'s `vmd.rppg`.
-- **AI-ECG.** The gateway polls the AI-ECG service once per second and publishes the analysed
-  strip (300 Hz), the rhythm label and the inference latency in `vmd.aiecg`.
+- **rPPG.** The room's rPPG worker sends its heart rate, respiration rate and waveforms to the
+  gateway over gRPC (`:50061`). The gateway writes them into that room's `vmd.rppg`.
+- **AI-ECG.** The gateway polls the room's AI-ECG worker once per second and publishes the
+  analysed strip (300 Hz), the rhythm label and the inference latency in `vmd.aiecg`.
 
-So `room-01` shows how AI results computed at the edge can be packaged as standard SDC metrics.
+`room-01` is the primary room: it uses the main process of each model service and also feeds
+the single-patient workload view. Each added room gets one more worker process in each model
+service, with its own compiled model (see
+[AI Workloads per Room](./sdc-device-source.md#ai-workloads-per-room)).
+
+So each room shows how AI results computed at the edge can be packaged as standard SDC metrics.
 
 ## How the AI Workloads Produce Data
 
@@ -169,7 +173,7 @@ flowchart LR
     V1["rPPG video<br/>(looped)"] --> R["rPPG<br/>MTTS-CAN"]
     F["ECG .mat files<br/>(cycled)"] --> E["AI-ECG<br/>HuBERT-ECG + rhythm rules"]
     V2["pose video<br/>(looped)"] --> P["3D pose<br/>human-pose-estimation-3d-0001"]
-    R -->|"gRPC :50061"| GW["sdc-gateway<br/>room-01 MDIB"]
+    R -->|"gRPC :50061"| GW["sdc-gateway<br/>room MDIBs"]
     E -->|"polled every 1 s"| GW
     GW -->|SDC| BR[sdc-bridge] --> AG[Aggregator]
     P -->|"gRPC PoseFrame"| AG
@@ -178,7 +182,8 @@ flowchart LR
 ```
 
 The diagram shows SDC mode. In OpenICE mode, rPPG sends straight to the aggregator (`:50051`),
-and the aggregator polls AI-ECG itself.
+and the aggregator polls AI-ECG itself. In SDC mode, each added patient room runs one more
+copy of all three workloads, on the same recorded inputs.
 
 ### rPPG: Vital Signs from a Face Video
 
@@ -189,7 +194,7 @@ and the aggregator polls AI-ECG itself.
 | Model | MTTS-CAN (Keras, converted to OpenVINO IR) on `RPPG_DEVICE` (default GPU). It extracts a pulse signal and a breathing signal from small changes in skin colour and motion |
 | Post-processing | Band-pass filters: 0.75–2.5 Hz for pulse and 0.1–0.5 Hz for breathing. The FFT peak gives the rate: HR = peak frequency × 60 (45–150 /min), and RR the same way (6–30 /min) |
 | Output | `HEART_RATE` and `RESP_RATE` with 30 Hz waveforms every 1 s, plus averages every 5 batches. Sent as gRPC `Vital` messages from device `rppg-001` |
-| SDC mode | Sent to `sdc-gateway` (`:50061`) and published in `room-01`'s `vmd.rppg` |
+| SDC mode | Sent to `sdc-gateway` (`:50061`) and published in the room's `vmd.rppg`. Workers of added rooms use device `rppg-<room-id>` |
 | Control | Aggregator calls `POST :8084/start` or `/stop` |
 
 ### AI-ECG: Rhythm Analysis of Recorded ECGs
@@ -201,7 +206,7 @@ and the aggregator polls AI-ECG itself.
 | Model | HuBERT-ECG small (Hugging Face, converted to OpenVINO IR FP16) on `ECG_DEVICE`. The signal is truncated or zero-padded to 5000 samples. The model returns an embedding (a feature vector) and the inference time |
 | Rhythm label | Signal-processing rules in `inference/signal_classifier.py`, not the HuBERT model (see below) |
 | Output | JSON with `signal`, `result` (the label), `inference_ms`, `file` and `hubert_embedding` |
-| SDC mode | `sdc-gateway` polls once per second and publishes the strip, label and latency in `room-01`'s `vmd.aiecg`. The aggregator polls `sdc-bridge` instead of the AI-ECG service |
+| SDC mode | `sdc-gateway` polls once per second and publishes the strip, label and latency in the room's `vmd.aiecg`. Each added room has its own AI-ECG worker on a local port, polled the same way. The aggregator polls `sdc-bridge` instead of the AI-ECG service |
 
 The rhythm rules work like this:
 
@@ -220,7 +225,7 @@ The rhythm rules work like this:
 | Model | Open Model Zoo `human-pose-estimation-3d-0001` (OpenVINO IR) on `POSE_3D_DEVICE` (default GPU). It outputs 2D and 3D positions of 19 joints for each person, with a confidence per joint |
 | Post-processing | Low-confidence poses are dropped. A rule in `pose_encoder.py` sets the activity from the shoulder–hip and hip–knee distances: Sitting, Standing, Walking or Moving |
 | Output | A gRPC `PoseFrame` per frame (people, joints, activity) to the aggregator (`:50051`), and an MJPEG video with the skeleton drawn on it at `:8085/video_feed` |
-| SDC mode | Unchanged. Pose data does not go through SDC. Rooms publish the `:8085` video as their camera URL |
+| SDC mode | Pose data does not go through SDC. Rooms publish the `:8085` video as their camera URL. Each added room runs its own pose inference, without publishing poses or video |
 | Control | Aggregator calls `POST :8083/start` or `/stop` |
 
 ## What a Patient Room Shows on the Central Station
@@ -233,19 +238,23 @@ simulates connecting one more bedside monitor to the hospital network:
 2. `sdc-bridge` discovers it and subscribes to its data, usually within 1–3 s, with no
    configuration.
 3. A new room tile appears.
+4. The model services start the room's own rPPG, 3D-pose and AI-ECG workers. Their results
+   appear on the tile once the models have loaded, and CPU, GPU or NPU utilization rises.
 
 Each room tile shows:
 
 | Part of the tile | Content |
 |---|---|
-| Header | Room ID and a connection dot. **Multimodal** badge. **AI** and **Primary** badges on `room-01`. **Stale** badge when no update arrived for 5 s. A ✕ button removes the room (not available on `room-01`) |
+| Header | Room ID and a connection dot. **Multimodal** and **AI** badges. **Primary** badge on `room-01`. **Stale** badge when no update arrived for 5 s. A ✕ button removes the room (not available on `room-01`) |
 | Numerics | Heart rate, SpO2, respiration rate, arterial pressure, temperature and EtCO2 |
+| AI results | rPPG heart rate and respiration rate, and the AI-ECG rhythm label |
 | Waveforms | ECG lead II and CO2 |
 | Camera | The room camera image |
 
 The **Resource Utilization** panel is shown next to the room tiles, and is hidden while no
 tiles are shown. It charts CPU, GPU, NPU and memory. With a metrics collector that provides
-them, it also charts memory bandwidth and the inference latency of each AI model.
+them, it also charts memory bandwidth and lists the inference latency of each AI model, with
+the number of rooms running it.
 
 What is real and what is simulated:
 
@@ -254,12 +263,12 @@ What is real and what is simulated:
 | SDC discovery, device model, subscriptions and streaming | Real protocol traffic on the network |
 | Vitals and waveforms of every room | Simulated from formulas. Each room has its own random baselines |
 | Camera image | The same 3D-pose video in every room, unless `VIDEO_STREAM_URLS` lists more streams |
-| rPPG and AI-ECG results | Real AI inference, for `room-01` only |
+| rPPG, AI-ECG and 3D-pose inference | Real AI inference in every patient room, on the same recorded inputs |
 
-Adding a room adds simulated device data and network traffic. It does not start another AI
-pipeline, so GPU and NPU load and the inference latency do not change with the number of rooms.
-The view therefore shows how many devices one edge box can discover, collect and display, not
-how many rooms of AI inference it can run.
+Adding a patient room adds simulated device data, network traffic and one more set of AI
+workloads. GPU, NPU and CPU load and the inference latency therefore change with the number of
+rooms, and the view shows how many rooms of AI inference one edge box can run. Every room
+loads its own copy of each model, so the result is a conservative figure.
 
 ## Patient Monitor vs. Multimodal Monitor
 

@@ -14,6 +14,9 @@ const BED_NUMERICS: Record<string, keyof BedNumerics> = {
   MDC_PRESS_BLD_ART_ABP_SYS: 'BP_SYS',
   MDC_PRESS_BLD_ART_ABP_DIA: 'BP_DIA',
   MDC_PRESS_BLD_ART_ABP_MEAN: 'BP_MAP',
+  // rPPG averages of an AI room (sent every few seconds).
+  HEART_RATE_AVG: 'RPPG_HR',
+  RESP_RATE_AVG: 'RPPG_RR',
 };
 const BED_WAVES: Record<string, BedWaveKind> = {
   MDC_ECG_LEAD_II: 'ECG',
@@ -183,20 +186,22 @@ export const sseMiddleware: Middleware = (store) => {
           }
 
           // SDC device source: every bed feeds the central station; only the primary
-          // bed also feeds the single-patient MDPNP card below.
-          if (workloadType === 'mdpnp' && rawData.bed_id) {
+          // bed also feeds the single-patient cards below.
+          if ((workloadType === 'mdpnp' || workloadType === 'rppg') && rawData.bed_id) {
             const metric = payload.metric;
+            // Arrival time, not the server's timestamp: the tile's stale check uses the browser clock.
+            const receivedAt = Date.now();
             if (eventType === 'numeric' && metric in BED_NUMERICS) {
               store.dispatch(bedVital({
                 bedId: rawData.bed_id,
                 numerics: { [BED_NUMERICS[metric]]: payload.value },
-                ts: timestamp,
+                ts: receivedAt,
               }));
             } else if (eventType === 'waveform' && metric in BED_WAVES && Array.isArray(payload.waveform)) {
               store.dispatch(bedVital({
                 bedId: rawData.bed_id,
                 wave: { kind: BED_WAVES[metric], samples: payload.waveform },
-                ts: timestamp,
+                ts: receivedAt,
               }));
             }
             if (!rawData.primary) {

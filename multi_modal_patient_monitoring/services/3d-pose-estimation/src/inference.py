@@ -49,9 +49,10 @@ class PoseInference:
             self._configure_device_properties(device, device_properties)
     
         try:
+            room_id = os.getenv("ROOM_ID")
             self.compiled_model = instrument(
                 self.core.compile_model(str(self.model_path), device),
-                workload="3d-pose",
+                workload=f"3d-pose-{room_id}" if room_id else "3d-pose",
                 model=self.model_path.stem,
             )
             self.device = device

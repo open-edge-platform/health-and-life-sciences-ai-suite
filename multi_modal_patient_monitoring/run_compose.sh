@@ -21,7 +21,9 @@ configure_device_source() {
       exit 1
       ;;
   esac
-  echo "Device source: ${DEVICE_SOURCE:-openice}" >&2
+  # The aggregator reports the device source to the UI.
+  export DEVICE_SOURCE="${DEVICE_SOURCE:-openice}"
+  echo "Device source: ${DEVICE_SOURCE}" >&2
 }
 
 if [[ ! -f "${ROOT_DIR}/configs/device.env" ]]; then

@@ -1,11 +1,12 @@
 import React from 'react';
 import { useAppSelector } from '../../redux/hooks';
 import Accordion from '../common/Accordion';
-import { WORKLOADS } from '../../constants';
+import { WORKLOADS, workloadDisplayName } from '../../constants';
 import '../../assets/css/RightPanel.css';
 
 const WorkloadStatusAccordion = () => {
   const isProcessing = useAppSelector((state) => state.app.isProcessing);
+  const deviceSource = useAppSelector((state) => state.app.deviceSource);
   const aggregatorStatus = useAppSelector((state) => state.services.aggregator.status);
   const workloads = useAppSelector((state) => state.services.workloads);
   // ADD THIS:
@@ -24,37 +25,36 @@ const WorkloadStatusAccordion = () => {
     }
   };
 
-  // ADD THIS: Map workload IDs to device keys
-  const deviceKeyMap: Record<string, string> = {
-    'rppg': 'rppg',
-    'ai-ecg': 'ai_ecg',
-    'mdpnp': 'mdpnp',
-    '3d-pose': 'pose_3d',
+  // Workload ID -> key in the older "workloads" format and env key in the collector's /device-config.
+  const deviceKeyMap: Record<string, { legacy: string; env: string }> = {
+    'rppg': { legacy: 'rppg', env: 'RPPG_DEVICE' },
+    'ai-ecg': { legacy: 'ai_ecg', env: 'ECG_DEVICE' },
+    'mdpnp': { legacy: 'mdpnp', env: 'MDPNP_DEVICE' },
+    '3d-pose': { legacy: 'pose_3d', env: 'POSE_3D_DEVICE' },
   };
 
   return (
   <Accordion title="Workload Devices" defaultOpen>
       <div className="configuration-metrics">
         {WORKLOADS.map((workload) => {
-          const deviceKey = deviceKeyMap[workload.id];
-          const deviceInfo =
-            workloadDevices?.workloads?.[
-              deviceKey as keyof typeof workloadDevices.workloads
-            ];
+          const keys = deviceKeyMap[workload.id];
+          const legacy = workloadDevices?.workloads?.[keys.legacy];
+          const device = workloadDevices?.devices?.[keys.env] ?? legacy?.configured_device;
+          const detail = workloadDevices?.resolved?.[keys.env] ?? legacy?.resolved_detail;
 
           return (
             <div
               key={workload.id}
               className="platform-configuration"
             >
-              <h3>{workload.name}</h3>
+              <h3>{workloadDisplayName(workload.id, workload.name, deviceSource)}</h3>
 
-              {deviceInfo ? (
+              {device ? (
                 <>
-                  <p>
+                  <p title={detail}>
                     <strong>Device:</strong>{' '}
                     <span className="value">
-                      {deviceInfo.configured_device}
+                      {device}
                     </span>
                   </p>
                 </>

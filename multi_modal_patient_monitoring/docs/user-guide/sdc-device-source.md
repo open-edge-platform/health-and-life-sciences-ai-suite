@@ -54,8 +54,8 @@ data comes from the SDC gateway's built-in simulator.
    | | `ch.co2` | `numeric.etco2`, `numeric.rr_co2`, `wave.co2` | Built-in simulator | all |
    | | `ch.ibp` | `numeric.nibp_sys` / `_dia` / `_map` (arterial-line codes), `wave.abp` | Built-in simulator | all |
    | `vmd.video` | `ch.video` | `string.video_stream_url` | Camera URL | multimodal |
-   | `vmd.rppg` | `ch.rppg` | `numeric.rppg_hr`, `numeric.rppg_rr`, averages, `wave.rppg`, `wave.rppg_resp` | rPPG service | `room-01` |
-   | `vmd.aiecg` | `ch.aiecg` | `wave.ai_rhythm_strip` (300 Hz), `string.ai_rhythm`, `string.ai_rhythm_source`, `numeric.ai_rhythm_latency` | AI-ECG service | `room-01` |
+   | `vmd.rppg` | `ch.rppg` | `numeric.rppg_hr`, `numeric.rppg_rr`, averages, `wave.rppg`, `wave.rppg_resp` | rPPG service | multimodal |
+   | `vmd.aiecg` | `ch.aiecg` | `wave.ai_rhythm_strip` (300 Hz), `string.ai_rhythm`, `string.ai_rhythm_source`, `numeric.ai_rhythm_latency` | AI-ECG service | multimodal |
 
    Numerics update once per second. Waveforms are sent as real-time sample arrays in 200 ms
    chunks.
@@ -67,9 +67,11 @@ data comes from the SDC gateway's built-in simulator.
      `<room>-ecg`, `<room>-spo2`, `<room>-temp`, `<room>-co2` and `<room>-ibp`, and each vital
      carries the `bed_id` (the room ID) and `primary` metadata. They are sent only after the aggregator calls
      `POST /start`. Waveforms are sent in 1 s windows.
-   - **rPPG metrics** from `room-01` are always sent, as device `rppg-001`.
+   - **rPPG metrics** from `room-01` are always sent, as device `rppg-001`. Other rooms send
+     only their rPPG averages, as device `<room>-rppg`, for the room tile.
    - **AI-ECG results** from `room-01` are served on `GET /predict_stream_next`, which the
-     aggregator polls instead of calling the AI-ECG service directly.
+     aggregator polls instead of calling the AI-ECG service directly. Every room's latest
+     rhythm label is included in `GET /beds` as `ai_rhythm`.
 5. **Aggregator and UI.** In SDC mode, `run_compose.sh` points the aggregator's device-control
    URL and AI-ECG URL at `sdc-bridge` (`:8092`). The aggregator adds `bed_id` and `primary` to
    device events. The UI's single-patient workload view shows only `room-01`, and the
@@ -80,15 +82,16 @@ MJPEG video overlay to the UI. Rooms publish the pose MJPEG URL as their camera.
 
 ## Multiple Rooms
 
-`sdc-gateway` always starts `room-01`. This is the primary room. Its multimodal monitor carries
-the live rPPG and AI-ECG workloads, and it cannot be removed. You can add more simulated rooms.
+`sdc-gateway` always starts `room-01`. This is the primary room. It feeds the single-patient
+workload view, and it cannot be removed. You can add more rooms. Each added patient room runs
+its own AI workloads (see [AI Workloads per Room](#ai-workloads-per-room)).
 The gateway accepts three device types:
 
 | Type | What it creates |
 |---|---|
-| `room` | Patient room with a multimodal monitor. The same as `multimodal`. **Add patient room** in the UI sends this type |
-| `multimodal` | Multiparameter patient monitor plus a room-camera URL (`string.video_stream_url`) |
-| `monitor` | Multiparameter patient monitor without a camera: ECG, SpO2/pleth, temperature, capnography, arterial BP |
+| `room` | Patient room with a multimodal monitor and its own AI workloads. The same as `multimodal`. **Add patient room** in the UI sends this type |
+| `multimodal` | Multiparameter patient monitor plus a room-camera URL (`string.video_stream_url`), rPPG and AI-ECG metrics |
+| `monitor` | Multiparameter patient monitor without a camera and without AI workloads: ECG, SpO2/pleth, temperature, capnography, arterial BP |
 
 Every device gets an ID of the form `room-NN`, whatever its type. For what a room shows on the
 Central station, and what is real or simulated, see
@@ -119,9 +122,36 @@ SDC-Dashboard convention, the SDC-Dashboard central station can show the gateway
 | Variable | Default | Description |
 |---|---|---|
 | `SDC_EXTRA_DEVICES` | empty | Devices to create at start-up besides `room-01`: a comma-separated list of `room`, `multimodal` or `monitor` |
-| `SDC_MAX_DEVICES` | `16` | Maximum number of rooms |
+| `SDC_MAX_DEVICES` | `32` | Maximum number of rooms |
+| `ROOM_AI_ENABLED` | `true` | Added patient rooms run their own AI workloads. `false` makes them simulator-only |
 | `VIDEO_STREAM_URLS` | `http://<host>:8085/video_feed` | Comma-separated camera URLs, given to rooms in turn |
 | `SDC_FACILITY` | `MMPM` | Facility in the room location. The bridge uses only providers in this facility |
+
+### AI Workloads per Room
+
+Every room of type `room` or `multimodal` runs its own rPPG, 3D-pose and AI-ECG inference.
+Adding a room therefore adds real load on the CPU, GPU or NPU, and the **Resource Utilization**
+panel shows how the platform scales with the number of rooms.
+
+- **Workers.** The gateway asks each model service for a worker with `POST /rooms/<room-id>`
+  (rPPG `:8084`, 3D pose `:8083`, AI-ECG `:8000`). Each service starts one more process for the
+  room inside its existing container, with its own compiled model. No containers are created.
+- **rPPG.** The room's worker streams to the gateway (`:50061`) as device `rppg-<room-id>`,
+  and the gateway writes the values into that room's `vmd.rppg`.
+- **AI-ECG.** The room's worker listens on `127.0.0.1:<8300 + room number>`
+  (`AI_ECG_ROOM_PORT_BASE`). The gateway polls it once per second, which runs one inference,
+  and publishes the result in that room's `vmd.aiecg`.
+- **3D pose.** The room's worker runs pose inference on the pose video. It does not publish
+  poses or video; the tile shows the shared camera stream.
+- **Start and Stop.** rPPG and 3D-pose workers run only between **Start** and **Stop**. AI-ECG
+  workers run for as long as the room exists, like the AI-ECG workload of `room-01`.
+- **Latency.** Each worker publishes its latency as `<workload>-<room-id>`, for example
+  `rppg-room-02`. The UI shows one row per model, covering all rooms.
+- **Removal.** Removing the room stops its three workers. The gateway also re-checks the
+  workers every 5 s, so they are restored after a model service restarts.
+
+A `monitor` has no AI workloads. With the default device settings, every worker loads its own
+copy of the model, so the room count found this way is a conservative figure.
 
 ### What Happens When You Add a Patient Room
 
@@ -187,13 +217,14 @@ The gateway's management API listens only on `127.0.0.1:8093`, so only the aggre
 same host can reach it.
 
 9. FastAPI checks the `type` again and returns `422` if it is invalid.
-10. `DeviceManager.add(type)` runs with `ai=False` and `primary=False`. The type `room` is
-    treated as `multimodal`. A room added from the UI is never the primary room and never
-    carries rPPG or AI-ECG data. Only `room-01` does.
+10. `DeviceManager.add(type)` runs with `primary=False`. The type `room` is treated as
+    `multimodal`. A room added from the UI is never the primary room. A multimodal room is
+    created with the rPPG and AI-ECG metrics, and the gateway then requests its AI workers
+    (see [AI Workloads per Room](#ai-workloads-per-room)).
 11. The manager holds a lock while it adds the room, so two clicks at the same time get
     different room IDs.
-12. **Limit check.** If the gateway already has `SDC_MAX_DEVICES` rooms (default 16), it
-    returns `409` with `device limit reached (16)`. `room-01` counts toward the limit.
+12. **Limit check.** If the gateway already has `SDC_MAX_DEVICES` rooms (default 32), it
+    returns `409` with `device limit reached (32)`. `room-01` counts toward the limit.
 13. **Room ID.** The manager picks the lowest free `room-NN`, so the ID of a removed room is
     used again.
 14. **EPR (endpoint reference).** The EPR is `urn:uuid:` followed by
@@ -254,7 +285,7 @@ same host can reach it.
     - A spinner with *Adding room-NN…* appears next to the button.
     - While running, a dashed placeholder tile with a spinner appears in the grid.
     - The UI polls `GET /api/beds` every 1 s, instead of every 3 s, until no room is pending.
-26. On failure, the error's `detail` text, for example `device limit reached (16)`, appears
+26. On failure, the error's `detail` text, for example `device limit reached (32)`, appears
     in red next to the button.
 27. The room list comes from `sdc-bridge`, not from the gateway. The new room therefore
     appears, and the room count goes up, only after the bridge subscribes to it in Step 5.
@@ -285,12 +316,12 @@ The new room usually appears in the UI 1–3 s after the click.
 #### Step 6: The tile appears and data flows
 
 35. The next `/api/beds` poll goes through the aggregator to the bridge's `GET /beds`, which
-    lists the room with `type`, `ai=false`, `primary=false`, `video_url`, `location` and
-    `connected=true`.
+    lists the room with `type`, `ai=true`, `ai_rhythm`, `primary=false`, `video_url`, `location`
+    and `connected=true`.
 36. `setBeds` (`redux/slices/bedsSlice.ts`) stores the list. While the application is running,
     the grid replaces the placeholder with a tile (`CentralStation/BedTile.tsx`).
-    - The tile shows the **Multimodal** badge (**Monitor** for a plain monitor). It has no
-      **AI** or **Primary** badge.
+    - The tile shows the **Multimodal** and **AI** badges (**Monitor** and no **AI** badge for
+      a plain monitor). It has no **Primary** badge.
     - The tile has a ✕ button, because only non-primary rooms can be removed. Clicking it
       covers the tile with *Removing room-NN…* until the bridge drops the room, usually within
       1–3 s.
@@ -319,6 +350,8 @@ The new room usually appears in the UI 1–3 s after the click.
     - An ECG II strip.
     - The room camera image (a plain monitor shows a pleth strip instead).
     - A CO2 strip.
+    - For an AI room, the rPPG heart rate and respiration rate (updated every few seconds) and
+      the AI-ECG rhythm label. They show `--` until the room's models have loaded.
 
     The arterial pressure waveform is received but not drawn on the tile.
 46. If no update arrives for 5 s, the tile is dimmed again.
@@ -336,13 +369,12 @@ created only through the API or `SDC_EXTRA_DEVICES`.
 |---|---|---|
 | Request body | `{"type": "monitor"}` | `{"type": "room"}` or `{"type": "multimodal"}` |
 | SDC model name | `MMPM Patient Monitor` | `MMPM Multimodal Monitor` |
-| VMDs in the MDIB | `vmd.device` | `vmd.device`, `vmd.video` |
+| VMDs in the MDIB | `vmd.device` | `vmd.device`, `vmd.video`, `vmd.rppg`, `vmd.aiecg` |
 | `string.video_stream_url` | not present | next URL from `VIDEO_STREAM_URLS` |
-| Metrics mapped by the bridge | 13 | 14 |
-| Tile badge | Monitor | Multimodal |
+| Tile badge | Monitor | Multimodal, AI |
 | Middle row of the tile | Pleth waveform | Camera image |
-| rPPG and AI-ECG | no | no (only `room-01`) |
-| Feeds the workload view's MDPNP card | no | no (only `room-01`) |
+| rPPG, AI-ECG and 3D-pose inference | no | yes, one worker each per room |
+| Feeds the workload view's cards | no | no (only `room-01`) |
 
 **How the camera image is loaded:**
 
@@ -360,7 +392,7 @@ created only through the API or `SDC_EXTRA_DEVICES`.
 | Situation | Returned by | What the UI shows |
 |---|---|---|
 | `type` is not `room`, `monitor` or `multimodal` | aggregator or gateway | `422` message next to the button |
-| `SDC_MAX_DEVICES` rooms already exist | gateway | `device limit reached (16)` |
+| `SDC_MAX_DEVICES` rooms already exist | gateway | `device limit reached (32)` |
 | Gateway not running or unreachable | aggregator | `502`, `... unreachable` |
 | Bridge cannot connect to the new provider | bridge (log: `cannot connect to SDC provider`) | Room doesn't appear. The bridge tries again every round |
 

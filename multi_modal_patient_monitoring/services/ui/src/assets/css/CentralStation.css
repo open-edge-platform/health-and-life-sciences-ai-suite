@@ -208,6 +208,18 @@
 .bed-num.temp { color: #e8eaed; }
 .bed-num.co2 { color: #f5d742; }
 
+.bed-ai {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 11px;
+  color: #d4c2ff;
+}
+
+.bed-ai b {
+  font-size: 13px;
+}
+
 .bed-wave {
   position: relative;
   height: 48px;
@@ -281,4 +293,16 @@
 .view-toggle button.active {
   background: #0071c5;
   color: white;
+}
+
+.device-source {
+  margin-left: 16px;
+  padding: 4px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: #2b2c30;
+  background: #eef5fb;
+  border: 1px solid #82b6df;
+  border-radius: 4px;
+  cursor: help;
 }

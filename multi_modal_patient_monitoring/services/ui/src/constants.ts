@@ -48,6 +48,17 @@ export const WORKLOADS = [
 
 export type WorkloadId = typeof WORKLOADS[number]['id'];
 
+/** Card title. With the SDC device source the device vitals come from an SDC bedside monitor, not MD PnP. */
+export function workloadDisplayName(id: string, name: string, deviceSource: string | null): string {
+  return id === 'mdpnp' && deviceSource === 'sdc' ? 'Bedside Monitor' : name;
+}
+
+export function workloadDisplayDescription(id: string, description: string, deviceSource: string | null): string {
+  return id === 'mdpnp' && deviceSource === 'sdc'
+    ? 'Bedside vitals and waveforms over IEEE 11073 SDC'
+    : description;
+}
+
 export const WORKLOAD_CONFIG = WORKLOADS.reduce((acc, w) => {
   acc[w.id] = w;
   return acc;

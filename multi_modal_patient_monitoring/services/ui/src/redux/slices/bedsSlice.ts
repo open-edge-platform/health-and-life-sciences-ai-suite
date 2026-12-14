@@ -14,6 +14,8 @@ export type BedNumerics = {
   BP_SYS?: number;
   BP_DIA?: number;
   BP_MAP?: number;
+  RPPG_HR?: number;
+  RPPG_RR?: number;
 };
 
 export type BedWaveKind = 'ECG' | 'PLETH' | 'CO2' | 'BP';

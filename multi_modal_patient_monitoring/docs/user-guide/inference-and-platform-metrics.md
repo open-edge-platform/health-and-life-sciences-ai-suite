@@ -175,8 +175,9 @@ through, so MMPM has no parser and no extra mount of its own.
 includes these live-metrics changes. On older images, `/metrics` has no `mem_bandwidth` or
 `inference` key, and the UI simply hides those two cards. Everything else still works.
 
-PCM writes `pcm.csv` in chunks, so the newest bandwidth point can be about 20 s behind
-"now".
+PCM writes `pcm.csv` in 8 KB blocks, about 35 rows at a time. The newest bandwidth point can
+therefore be up to about 35 s behind "now", and the first points appear about 35 s after the
+metrics collector starts. Until then the card shows *Waiting for data...*.
 
 ### 3.5 UI
 
@@ -187,9 +188,11 @@ PCM writes `pcm.csv` in chunks, so the newest bandwidth point can be about 20 s 
 - `ResourceUtilizationAccordion` gets two new cards next to CPU, Memory, GPU and NPU:
   - **Memory Bandwidth**: read and write lines in GB/s. Hidden when `/metrics` has no
     `mem_bandwidth`.
-  - **Inference Latency**: one line per model, labeled `model · device` (for example
-    `3D Pose · GPU.0`). Below it, a table with device, last, p50, p95 and infer/s, or the
-    status (`idle` / `unavailable`). Hidden when `/metrics` has no `inference` entries.
+  - **Inference Latency**: a table with one row per model and the columns device, rooms, p50,
+    p95 and infer/s, or the status (`idle` / `unavailable`). In SDC mode every patient room
+    runs its own copy of each model and publishes it as `<workload>-<room-id>`; the row then
+    shows the number of rooms running the model, the average p50, the highest p95 and the
+    total inferences per second. Hidden when `/metrics` has no `inference` entries.
 
 Possible follow-up, a **sizing view** that shows each model's budget and headroom:
 
@@ -227,7 +230,8 @@ the same iGPU and DRAM.
 - **Overhead.** Recording a sample is one `deque` append. Percentiles are computed once per
   second in the publisher thread, not in the inference loop.
 - **One process per model name.** Two processes must not publish the same `(workload, model)`;
-  they would overwrite each other's snapshot. Per-room instances need distinct `workload` names.
+  they would overwrite each other's snapshot. The per-room workers therefore publish as
+  `<workload>-<room-id>`, and their snapshot is deleted when the worker stops.
 - **Build order.** MMPM source builds need `inference-metrics` to exist in `performance-tools`
   (`main` by default, or the repository and branch given in `INFERENCE_METRICS_SOURCE`).
 - **Bandwidth limits.** PCM needs privileged access (the collector already runs
@@ -260,6 +264,7 @@ ls metrics/inference_*.json
    in the UI should rise and match `pcm` output on the host.
 2. Latency: switch `POSE_3D_DEVICE` between `CPU` and `GPU` in `configs/device.env`. The
    panel should show the new device label and a different p95.
-3. Contention: add rooms one at a time. Latency p95 and iGPU utilization should rise together.
+3. Contention: in SDC mode, add rooms one at a time. Latency p95 and iGPU utilization should
+   rise together, and the **Rooms** column should count up.
 4. Failure: stop one model service. Its entry should show `unavailable`, and the other
    charts should keep updating.
