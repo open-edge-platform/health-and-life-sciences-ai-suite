@@ -17,7 +17,7 @@ import os
 from inference import PoseInference
 from pose_encoder import PoseEncoder
 from publisher import GrpcPosePublisher
-from controller_start_stop import start_control_server, is_processing_enabled
+from controller_start_stop import start_control_server, start_processing, is_processing_enabled
 from mjpeg_streamer import MJPEGStreamer
 
 
@@ -25,7 +25,7 @@ class PoseEstimationService:
     """Main service orchestrator with MJPEG streaming"""
 
     def __init__(self, model_path: str, aggregator_address: str, source_id: str = "camera-1",
-                 mjpeg_port: int = 8085, mjpeg_quality: int = 80):
+                 mjpeg_port: int = 8085, mjpeg_quality: int = 80, room_worker: bool = False):
         """
         Initialize the service
         
@@ -35,6 +35,7 @@ class PoseEstimationService:
             source_id: Identifier for this video source
             mjpeg_port: Port for MJPEG streaming
             mjpeg_quality: JPEG quality for streaming (1-100)
+            room_worker: Inference only (extra patient room): no MJPEG server, no pose publishing
         """
         print("[INFO] Initializing Pose Estimation Service with MJPEG Streaming")
         
@@ -44,23 +45,23 @@ class PoseEstimationService:
         # Device selection is handled by inference.py using POSE_3D_DEVICE env var
         print(f"[INFO] Using OpenVINO device from environment: {os.getenv('POSE_3D_DEVICE', 'GPU')}")
         print(f"[INFO] Target output FPS: {self.target_fps} (frame interval: {self.frame_interval:.3f}s)")
-        print(f"[INFO] MJPEG streaming on port: {mjpeg_port}")
         
         # Initialize components
         self.inference = PoseInference(model_path)
         self.encoder = PoseEncoder(source_id)  # No frame encoding needed
-        self.publisher = GrpcPosePublisher(aggregator_address, source_id)
-        
-        # Initialize MJPEG streamer
-        self.mjpeg_streamer = MJPEGStreamer(port=mjpeg_port, quality=mjpeg_quality)
-        self.mjpeg_streamer.start_server()
+        # The aggregator and the room's video tile show the primary room's stream only.
+        self.publisher = None if room_worker else GrpcPosePublisher(aggregator_address, source_id)
+        self.mjpeg_streamer = None
+        if not room_worker:
+            self.mjpeg_streamer = MJPEGStreamer(port=mjpeg_port, quality=mjpeg_quality)
+            self.mjpeg_streamer.start_server()
+            print(f"[INFO] MJPEG stream available at: http://localhost:{mjpeg_port}/video_feed")
         
         # Performance tracking
         self.frame_count = 0
         self.fps_tracker = deque(maxlen=30)
         
         print("[INFO] Service initialized successfully")
-        print(f"[INFO] MJPEG stream available at: http://localhost:{mjpeg_port}/video_feed")
 
     def filter_valid_poses(self, poses_2d, poses_3d):
         """Filter poses to keep only high-quality detections"""
@@ -186,7 +187,8 @@ class PoseEstimationService:
                         filtered_poses_2d, filtered_poses_3d = self.filter_valid_poses(poses_2d, poses_3d)
     
                         # ✅ KEEP: Stream annotated frame via MJPEG only
-                        self.mjpeg_streamer.update_frame(annotated_frame)
+                        if self.mjpeg_streamer:
+                            self.mjpeg_streamer.update_frame(annotated_frame)
 
                         # ✅ REMOVE: All frame encoding for gRPC - we only use MJPEG streaming
                         # try:
@@ -204,7 +206,7 @@ class PoseEstimationService:
                         )
 
                         # ✅ Publish pose data only to aggregator
-                        success = self.publisher.publish(data_packet)
+                        success = self.publisher.publish(data_packet) if self.publisher else True
     
                         # Calculate actual output FPS based on frame timing
                         session_duration = current_time - session_start_time
@@ -258,16 +260,23 @@ class PoseEstimationService:
             except:
                 pass
             
-            self.mjpeg_streamer.stop_server()
+            if self.mjpeg_streamer:
+                self.mjpeg_streamer.stop_server()
             print(f"[INFO] Total frames processed in this session: {self.frame_count}")
 
 
 def main():
-    # Start control server in background thread
-    control_thread = threading.Thread(target=start_control_server, daemon=True)
-    control_thread.start()
-    control_port = os.getenv("CONTROL_PORT", "8083")
-    print(f"[INFO] Control server started on port {control_port}")
+    # ROOM_ID is set only in the worker process of an extra patient room.
+    room_id = os.getenv("ROOM_ID")
+    if room_id:
+        # The main pose process owns the control API and starts/stops this process.
+        start_processing()
+    else:
+        # Start control server in background thread
+        control_thread = threading.Thread(target=start_control_server, daemon=True)
+        control_thread.start()
+        control_port = os.getenv("CONTROL_PORT", "8083")
+        print(f"[INFO] Control server started on port {control_port}")
     
     parser = argparse.ArgumentParser(description="3D Pose Estimation Service with MJPEG Streaming")
     parser.add_argument("--model", required=True, help="Path to OpenVINO IR model XML")
@@ -287,7 +296,8 @@ def main():
         aggregator_address=args.aggregator,
         source_id=args.source_id,
         mjpeg_port=args.mjpeg_port,
-        mjpeg_quality=args.mjpeg_quality
+        mjpeg_quality=args.mjpeg_quality,
+        room_worker=bool(room_id)
     )
 
     # Parse video source

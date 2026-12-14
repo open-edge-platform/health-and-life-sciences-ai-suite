@@ -3,8 +3,10 @@ from fastapi.middleware.cors import CORSMiddleware
 import logging
 import os
 import shutil
+import sys
 import time
 from inference.embedding_engine import HubertECGInferenceEngine, resolve_data_path
+from room_workers import ROOM_ID_RE, RoomWorkers
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,40 @@ stream_index = 0
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+# Extra patient rooms: one AI-ECG server process per room, each on its own local port.
+# ROOM_ID is set only in such a worker process, which must not manage rooms itself.
+if not os.getenv("ROOM_ID"):
+    ROOM_PORT_BASE = int(os.getenv("AI_ECG_ROOM_PORT_BASE", "8300"))
+
+    def _room_port(room_id: str) -> int:
+        return ROOM_PORT_BASE + int(room_id.split("-")[1])
+
+    room_workers = RoomWorkers("ai-ecg", lambda room_id: [
+        sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", str(_room_port(room_id))])
+    room_workers.clear_snapshots()
+
+    def _check_room_id(room_id: str) -> None:
+        if not ROOM_ID_RE.match(room_id):
+            raise HTTPException(status_code=400, detail="invalid room id")
+
+    @app.get("/rooms")
+    def list_rooms():
+        return {"rooms": {room_id: {**state, "port": _room_port(room_id)}
+                          for room_id, state in room_workers.rooms().items()}}
+
+    @app.post("/rooms/{room_id}")
+    def add_room(room_id: str):
+        _check_room_id(room_id)
+        room_workers.add(room_id)
+        return {"room_id": room_id, "port": _room_port(room_id)}
+
+    @app.delete("/rooms/{room_id}")
+    def remove_room(room_id: str):
+        _check_room_id(room_id)
+        room_workers.remove(room_id)
+        return {"room_id": room_id}
 
 
 def _data_path(filename: str) -> str:

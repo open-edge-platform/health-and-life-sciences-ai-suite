@@ -82,6 +82,14 @@ const BedTile: React.FC<{
         <div className="bed-num co2"><label>EtCO₂</label><b>{fmt(n.CO2_ET)}</b><small>mmHg</small></div>
       </div>
 
+      {bed.ai && (
+        <div className="bed-ai" title="Results of this room's own AI inference">
+          <span>rPPG HR <b>{fmt(n.RPPG_HR)}</b></span>
+          <span>rPPG RR <b>{fmt(n.RPPG_RR)}</b></span>
+          <span>AI-ECG <b>{bed.ai_rhythm ?? '--'}</b></span>
+        </div>
+      )}
+
       <Wave samples={waves.ECG} color="#2e9e44" label="ECG II" />
       {videoUrl ? (
         <div className="bed-video">

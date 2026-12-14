@@ -17,6 +17,7 @@ from sdc11073.wsdiscovery import WSDiscovery
 from sdc11073.xml_types.dpws_types import ThisDeviceType, ThisModelType
 
 from . import mdib_model as m
+from .ai_ecg_poller import AiEcgPoller
 from .simulator import DeviceSimulator
 from .writer import MdibWriter
 
@@ -48,6 +49,8 @@ class Bed:
     writer: MdibWriter
     sim: DeviceSimulator | None
     created: float = field(default_factory=time.time)
+    # Extra AI rooms only; the primary room's poller is owned by main().
+    poller: AiEcgPoller | None = None
 
     def info(self) -> dict:
         return {"bed_id": self.id, "type": self.kind, "ai": self.ai, "primary": self.primary,
@@ -62,7 +65,9 @@ class DeviceConfig:
     sim_enabled: bool = True
     wave_chunk_s: float = 0.2
     video_urls: tuple[str, ...] = ()
-    max_devices: int = 16
+    max_devices: int = 32
+    # Added rooms carry rPPG and AI-ECG metrics, fed by their own workers on the model services.
+    room_ai: bool = False
 
 
 class DeviceManager:
@@ -73,6 +78,8 @@ class DeviceManager:
         self._beds: dict[str, Bed] = {}
         self._lock = threading.Lock()
         self._video_rr = itertools.cycle(cfg.video_urls) if cfg.video_urls else None
+        # Called after a room is added or removed.
+        self.on_change = lambda: None
 
     def _next_bed_id(self) -> str:
         n = 1
@@ -89,6 +96,7 @@ class DeviceManager:
             kind = m.MULTIMODAL
         if kind not in m.DEVICE_KINDS:
             raise ValueError(f"unknown device type {kind!r}")
+        ai = ai or (self._cfg.room_ai and kind == m.MULTIMODAL)
         with self._lock:
             if len(self._beds) >= self._cfg.max_devices:
                 raise DeviceConflict(f"device limit reached ({self._cfg.max_devices})")
@@ -125,6 +133,7 @@ class DeviceManager:
             bed = Bed(bed_id, kind, ai, primary, epr, serial, video_url, provider, writer, sim)
             self._beds[bed_id] = bed
         log.info("added %s %s (%s, ai=%s, video=%s)", kind, bed_id, epr, ai, video_url or "-")
+        self.on_change()
         return bed
 
     def remove(self, bed_id: str) -> None:
@@ -137,6 +146,26 @@ class DeviceManager:
             del self._beds[bed_id]
         self._stop_bed(bed)
         log.info("removed %s (%s)", bed_id, bed.epr)
+        self.on_change()
+
+    def ai_rooms(self) -> list[Bed]:
+        """Rooms whose AI results come from their own workers (every AI room except the primary one)."""
+        with self._lock:
+            return [b for b in self._beds.values() if b.ai and not b.primary]
+
+    def has_poller(self, bed_id: str) -> bool:
+        with self._lock:
+            bed = self._beds.get(bed_id)
+            return bed is None or bed.poller is not None
+
+    def attach_poller(self, bed_id: str, poller: AiEcgPoller) -> bool:
+        """Returns False when the room is gone or already has a poller; the caller then stops `poller`."""
+        with self._lock:
+            bed = self._beds.get(bed_id)
+            if bed is None or bed.poller is not None:
+                return False
+            bed.poller = poller
+            return True
 
     def get(self, bed_id: str) -> Bed:
         with self._lock:
@@ -157,6 +186,8 @@ class DeviceManager:
 
     @staticmethod
     def _stop_bed(bed: Bed) -> None:
+        if bed.poller:
+            bed.poller.stop()
         if bed.sim:
             bed.sim.stop()
         # Sends WS-Discovery Bye and ends subscriptions, so consumers drop the bed.

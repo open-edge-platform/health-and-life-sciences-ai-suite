@@ -2,6 +2,8 @@ import React from 'react';
 import fullscreenIcon from '../../assets/images/fullScreenIcon.svg';
 import minimizeIcon from '../../assets/images/minimize.svg';
 import Pose3DVisualizer from './Pose3DVisualizer';
+import { useAppSelector } from '../../redux/hooks';
+import { workloadDisplayName, workloadDisplayDescription } from '../../constants';
 import '../../assets/css/WorkloadCard.css';
 
 interface WorkloadConfig {
@@ -48,6 +50,7 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
   frameData,
   people,
 }) => {
+  const deviceSource = useAppSelector((state) => state.app.deviceSource);
   // Pose MJPEG stream URL: defaults to the nginx reverse-proxy path so the
   // browser stays on port 3000. Override with VITE_POSE_STREAM_URL (absolute)
   // for deployments that need to hit the 3D-pose service directly.
@@ -182,8 +185,10 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
       {/* Header */}
       <div className="workload-card-header">
         <div className="workload-info">
-          <h3 className="workload-name">{config.name}</h3>
-          <p className="workload-description">{config.description}</p>
+          <h3 className="workload-name">{workloadDisplayName(config.id, config.name, deviceSource)}</h3>
+          <p className="workload-description">
+            {workloadDisplayDescription(config.id, config.description, deviceSource)}
+          </p>
         </div>
         <img
           src={isExpanded ? minimizeIcon : fullscreenIcon}

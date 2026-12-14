@@ -41,7 +41,7 @@ def _ts_ms(metric_value) -> int:
 
 
 class Translator:
-    """Translates one SDC provider (bed). Only the primary bed forwards rPPG and AI-ECG data."""
+    """Translates one SDC provider (bed). Only the primary bed feeds the single-patient rPPG and AI-ECG views."""
 
     def __init__(self, stream: AggregatorStream, bed_id: str, primary: bool, rppg_device_id: str,
                  enabled: threading.Event, wave_window_s: float = 1.0):
@@ -79,8 +79,6 @@ class Translator:
                 continue
             target = lookup(descr.Type)
             if target is None:
-                continue
-            if not self.primary and target.group in (RPPG, AI_ECG):
                 continue
             period = getattr(descr, "SamplePeriod", None)
             # xsd:duration carries ~µs precision, so 1/120 s comes back as 120.0048 Hz.
@@ -133,13 +131,18 @@ class Translator:
             if t.group == DEVICE:
                 self._buffer_device_wave(handle, bound, samples)
             elif t.group == RPPG:
-                self._send(t, bound.unit, self._rppg_values.get(t.metric, 0.0), samples, bound.sample_rate_hz)
+                # Only the single-patient rPPG view draws the waveform; room tiles show the averages.
+                if self.primary:
+                    self._send(t, bound.unit, self._rppg_values.get(t.metric, 0.0), samples, bound.sample_rate_hz)
             elif t.group == AI_ECG:
                 self._on_ai_ecg_wave(_ts_ms(mv), samples)
 
     # ---- helpers ----
     def _device_id(self, t: Target) -> str:
-        return self._rppg_id if t.group == RPPG else f"{self.bed_id}-{t.device_suffix}"
+        if t.group == RPPG:
+            # The aggregator treats "rppg-*" device IDs as the single-patient rPPG workload.
+            return self._rppg_id if self.primary else f"{self.bed_id}-rppg"
+        return f"{self.bed_id}-{t.device_suffix}"
 
     def _send(self, t: Target, unit: str, value: float, waveform: list[float] | None = None,
               fs: float = 0.0) -> None:

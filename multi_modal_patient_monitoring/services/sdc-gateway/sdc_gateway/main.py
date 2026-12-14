@@ -14,6 +14,7 @@ from sdc11073.wsdiscovery import WSDiscovery
 
 from . import mdib_model as m
 from .ai_ecg_poller import AiEcgPoller
+from .ai_workers import AI_ECG, RoomAi
 from .api import create_app
 from .devices import DeviceConfig, DeviceManager
 from .rppg_ingest import start_rppg_server
@@ -50,6 +51,17 @@ def main() -> int:
     bind_ip = os.getenv("SDC_BIND_IP") or detect_bind_ip()
     ssl_dir = os.getenv("SDC_SSL_DIR")
     rppg_port = int(os.getenv("RPPG_GRPC_PORT", "50061"))
+    rppg_enabled = _env_bool("RPPG_ENABLED", True)
+    ai_ecg_enabled = _env_bool("AI_ECG_ENABLED", True)
+    ecg_poll_s = float(os.getenv("AI_ECG_POLL_SECONDS", "1.0"))
+    # Model services that run one extra worker per added room (ROOM_AI_ENABLED=false: simulator-only rooms).
+    room_services = {}
+    if _env_bool("ROOM_AI_ENABLED", True):
+        if rppg_enabled:
+            room_services["rppg"] = os.getenv("RPPG_CONTROL_URL", "http://localhost:8084")
+        if ai_ecg_enabled:
+            room_services[AI_ECG] = os.getenv("AI_ECG_CONTROL_URL", "http://localhost:8000")
+        room_services["3d-pose"] = os.getenv("POSE_3D_CONTROL_URL", "http://localhost:8083")
     cfg = DeviceConfig(
         facility=os.getenv("SDC_FACILITY", "MMPM"),
         point_of_care=os.getenv("SDC_POINT_OF_CARE", "ICU"),
@@ -57,7 +69,8 @@ def main() -> int:
         wave_chunk_s=int(os.getenv("WAVE_CHUNK_MS", "200")) / 1000.0,
         # Default camera feed for multimodal beds: the pose-estimation MJPEG stream on this host.
         video_urls=tuple(_env_list("VIDEO_STREAM_URLS") or [f"http://{bind_ip}:8085/video_feed"]),
-        max_devices=int(os.getenv("SDC_MAX_DEVICES", "16")),
+        max_devices=int(os.getenv("SDC_MAX_DEVICES", "32")),
+        room_ai=bool(room_services),
     )
 
     wsd = WSDiscovery(bind_ip)
@@ -75,18 +88,26 @@ def main() -> int:
     log.info("SDC gateway up on %s (TLS %s), %d room(s)", bind_ip, "on" if ssl_ctx else "off",
              len(manager.list()))
 
-    rppg_server = start_rppg_server(primary.writer, rppg_port) if _env_bool("RPPG_ENABLED", True) else None
+    rppg_server = (start_rppg_server(primary.writer, manager, rppg_port, cfg.max_devices)
+                   if rppg_enabled else None)
     poller = None
-    if _env_bool("AI_ECG_ENABLED", True):
+    if ai_ecg_enabled:
         poller = AiEcgPoller(primary.writer, os.getenv("AI_ECG_URL", "http://localhost:8000/predict_stream_next"),
-                             float(os.getenv("AI_ECG_POLL_SECONDS", "1.0")))
+                             ecg_poll_s)
         poller.start()
+    room_ai = None
+    if room_services:
+        room_ai = RoomAi(manager, room_services, ecg_poll_s)
+        manager.on_change = room_ai.wake
+        room_ai.start()
 
     # Blocks until SIGINT/SIGTERM (uvicorn installs the handlers).
     uvicorn.run(create_app(manager), host=os.getenv("SDC_MGMT_HOST", "127.0.0.1"),
                 port=int(os.getenv("SDC_MGMT_PORT", "8093")), log_level="warning")
 
     log.info("shutting down")
+    if room_ai:
+        room_ai.stop()
     if poller:
         poller.stop()
     if rppg_server:

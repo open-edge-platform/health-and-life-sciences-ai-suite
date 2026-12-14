@@ -40,8 +40,10 @@ class _Session:
 
     def info(self) -> dict:
         t = self.translator
+        ai_ecg = t.ai_ecg_snapshot()
         return {"bed_id": self.bed_id, "epr": self.epr, "location": self.location, "primary": t.primary,
                 "type": "multimodal" if t.has_video else "monitor", "ai": t.has_ai,
+                "ai_rhythm": ai_ecg["result"] if ai_ecg else None,
                 "video_url": t.video_url, "connected": self.connected}
 
 

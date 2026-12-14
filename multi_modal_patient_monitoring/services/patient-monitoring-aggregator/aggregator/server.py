@@ -45,6 +45,8 @@ POSE_3D_CONTROL_URL = os.getenv("POSE_3D_CONTROL_URL", "http://localhost:8083")
 RPPG_CONTROL_URL = os.getenv("RPPG_CONTROL_URL", "http://localhost:8084")
 # SDC device source only: sdc-gateway device-management API.
 SDC_GATEWAY_URL = os.getenv("SDC_GATEWAY_URL", "http://localhost:8093")
+# Bedside-device data path: openice or sdc.
+DEVICE_SOURCE = os.getenv("DEVICE_SOURCE", "openice")
 
 
 def _proxy(method: str, url: str, **kwargs):
@@ -89,6 +91,7 @@ async def health_check():
         "version": "1.0.0",
         "timestamp": int(time.time() * 1000),
         "workload_type": WORKLOAD_TYPE,
+        "device_source": DEVICE_SOURCE,
         "grpc_port": int(os.getenv("GRPC_PORT", "50051")),
         "http_port": 8001
     }

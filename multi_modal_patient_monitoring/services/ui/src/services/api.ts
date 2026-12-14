@@ -45,18 +45,26 @@ export async function safeApiCall<T>(apiCall: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function pingBackend(): Promise<boolean> {
+/** Health of the aggregator, plus the bedside-device source it runs with (absent on older aggregators). */
+export async function getBackendHealth(): Promise<{ ready: boolean; deviceSource: string | null }> {
   try {
     const res = await withTimeout(
       fetch(`${BASE_URL}/health`, { cache: 'no-store' }),
       HEALTH_TIMEOUT_MS
     );
-    if (!res.ok) return false;
+    if (!res.ok) return { ready: false, deviceSource: null };
     const data = await res.json();
-    return data.status === 'healthy' || data.status === 'ok';
+    return {
+      ready: data.status === 'healthy' || data.status === 'ok',
+      deviceSource: data.device_source ?? null,
+    };
   } catch {
-    return false;
+    return { ready: false, deviceSource: null };
   }
+}
+
+export async function pingBackend(): Promise<boolean> {
+  return (await getBackendHealth()).ready;
 }
 
 export async function getStreamingStatus(): Promise<StreamingStatus> {
@@ -172,12 +180,9 @@ export async function getResourceMetrics(): Promise<{
 }
 
 export async function getWorkloadDevices(): Promise<{
-  workloads: {
-    rppg?: { env_key: string; configured_device: string; resolved_detail: string };
-    ai_ecg?: { env_key: string; configured_device: string; resolved_detail: string };
-    mdpnp?: { env_key: string; configured_device: string; resolved_detail: string };
-    pose_3d?: { env_key: string; configured_device: string; resolved_detail: string };
-  };
+  devices?: Record<string, string>;
+  resolved?: Record<string, string>;
+  workloads?: Record<string, { env_key: string; configured_device: string; resolved_detail: string } | undefined>;
 }> {
   const response = await fetch(`${BASE_URL}/workload-devices`);
   
@@ -223,6 +228,7 @@ export type BedInfo = {
   primary: boolean;
   type: DeviceKind;
   ai: boolean;
+  ai_rhythm?: string | null;
   video_url: string | null;
   connected: boolean;
 };
@@ -274,6 +280,7 @@ export function toBrowserVideoUrl(url: string | null): string | null {
 
 export const api = {
   pingBackend,
+  getBackendHealth,
   getStreamingStatus,
   start: startWorkloads,
   stop: stopWorkloads,

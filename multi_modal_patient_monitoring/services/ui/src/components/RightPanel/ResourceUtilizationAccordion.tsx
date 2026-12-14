@@ -32,13 +32,49 @@ const MODEL_LABELS: Record<string, string> = {
   rppg: 'rPPG',
 };
 
-const MODEL_COLORS: Record<string, string> = {
-  'ai-ecg': 'rgb(255, 159, 64)',
-  '3d-pose': 'rgb(54, 162, 235)',
-  rppg: 'rgb(153, 102, 255)',
+const formatMs = (value?: number) => (value === undefined ? '--' : value.toFixed(1));
+
+// Extra patient rooms publish under "<workload>-room-NN"; one table row covers all rooms of a model.
+const ROOM_SUFFIX = /-room-\d+$/;
+
+type LatencyRow = {
+  key: string;
+  workload: string;
+  model: string;
+  device?: string;
+  batchSize?: number;
+  status: InferenceStats['status'];
+  rooms: number;
+  p50?: number;
+  p95?: number;
+  throughput?: number;
 };
 
-const formatMs = (value?: number) => (value === undefined ? '--' : value.toFixed(1));
+function groupByModel(entries: InferenceStats[]): LatencyRow[] {
+  const groups = new Map<string, InferenceStats[]>();
+  for (const stats of entries) {
+    const key = `${stats.workload.replace(ROOM_SUFFIX, '')}/${stats.model}`;
+    groups.set(key, [...(groups.get(key) ?? []), stats]);
+  }
+  return Array.from(groups.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, group]) => {
+      const active = group.filter((s) => s.status === 'active');
+      const first = active[0] ?? group[0];
+      return {
+        key,
+        workload: first.workload.replace(ROOM_SUFFIX, ''),
+        model: first.model,
+        device: first.device,
+        batchSize: first.batch_size,
+        status: active.length > 0 ? 'active' : first.status,
+        rooms: active.length,
+        p50: active.length > 0 ? active.reduce((sum, s) => sum + (s.p50 ?? 0), 0) / active.length : undefined,
+        p95: active.length > 0 ? Math.max(...active.map((s) => s.p95 ?? 0)) : undefined,
+        throughput: active.reduce((sum, s) => sum + (s.throughput_per_s ?? 0), 0),
+      };
+    });
+}
 
 export function ResourceUtilizationAccordion() {
   const resourceMetrics = useAppSelector((state) => state.metrics.resources);
@@ -189,28 +225,8 @@ export function ResourceUtilizationAccordion() {
     ],
   };
 
-  // Per-model inference latency (collector /metrics inference: per-second averages, shared time axis)
-  const inferenceEntries: InferenceStats[] = resourceData.inference ?? [];
-  const latencyTimestamps = Array.from(
-    new Set(inferenceEntries.flatMap((stats) => (stats.samples ?? []).map((s) => s[0])))
-  ).sort();
-  const latencyChartData = {
-    labels: latencyTimestamps.map(formatTimestamp),
-    datasets: inferenceEntries
-      .filter((stats) => (stats.samples ?? []).length > 0)
-      .map((stats) => {
-        const byTimestamp = new Map(stats.samples!.map((s) => [s[0], s[1]] as [string, number]));
-        const color = MODEL_COLORS[stats.workload] ?? 'rgb(75, 192, 192)';
-        return {
-          label: `${MODEL_LABELS[stats.workload] ?? stats.workload} · ${stats.device ?? ''}`,
-          data: latencyTimestamps.map((ts) => byTimestamp.get(ts) ?? null),
-          borderColor: color,
-          backgroundColor: color,
-          spanGaps: true,
-          tension: 0.4,
-        };
-      }),
-  };
+  // Per-model inference latency (collector /metrics inference), summed up over all rooms running the model
+  const latencyRows = groupByModel(resourceData.inference ?? []);
 
   return (
     <Accordion title="Resource Utilization" defaultOpen>
@@ -266,55 +282,52 @@ export function ResourceUtilizationAccordion() {
             </div>
           )}
 
-          {/* Memory Bandwidth Chart */}
-          {memBandwidth.length > 0 && (
+          {/* Memory Bandwidth Chart: PCM flushes its CSV in blocks, so the first points arrive late */}
+          {resourceData.mem_bandwidth !== undefined && (
             <div className="graph-container">
               <h4>Memory Bandwidth</h4>
               <div style={{ height: '200px' }}>
-                <Line data={memBandwidthChartData} options={unboundedChartOptions('GB/s')} />
-              </div>
-            </div>
-          )}
-
-          {/* Inference Latency Chart + per-model summary */}
-          {inferenceEntries.length > 0 && (
-            <div className="graph-container">
-              <h4>Inference Latency</h4>
-              <div style={{ height: '200px' }}>
-                {latencyChartData.datasets.length > 0 ? (
-                  <Line data={latencyChartData} options={unboundedChartOptions('Latency (ms)')} />
+                {memBandwidth.length > 0 ? (
+                  <Line data={memBandwidthChartData} options={unboundedChartOptions('GB/s')} />
                 ) : (
                   <div className="no-data">Waiting for data...</div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* Inference latency: one row per model, covering every room that runs it */}
+          {latencyRows.length > 0 && (
+            <div className="graph-container">
+              <h4>Inference Latency</h4>
               <table className="latency-table">
                 <thead>
                   <tr>
                     <th>Model</th>
                     <th>Device</th>
-                    <th>Last ms</th>
-                    <th>p50 ms</th>
-                    <th>p95 ms</th>
-                    <th>Infer/s</th>
+                    <th title="Rooms currently running this model">Rooms</th>
+                    <th title="Average of the rooms' median latency">p50 ms</th>
+                    <th title="Highest 95th percentile latency of any room">p95 ms</th>
+                    <th title="Inferences per second, all rooms together">Infer/s</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {inferenceEntries.map((stats) => (
-                    <tr key={`${stats.workload}/${stats.model}`}>
-                      <td title={stats.model}>
-                        {MODEL_LABELS[stats.workload] ?? stats.workload}
-                        {stats.batch_size && stats.batch_size > 1 ? ` (batch ${stats.batch_size})` : ''}
+                  {latencyRows.map((row) => (
+                    <tr key={row.key}>
+                      <td title={row.model}>
+                        {MODEL_LABELS[row.workload] ?? row.workload}
+                        {row.batchSize && row.batchSize > 1 ? ` (batch ${row.batchSize})` : ''}
                       </td>
-                      <td>{stats.device || '--'}</td>
-                      {stats.status === 'active' ? (
+                      <td>{row.device || '--'}</td>
+                      {row.status === 'active' ? (
                         <>
-                          <td>{formatMs(stats.last)}</td>
-                          <td>{formatMs(stats.p50)}</td>
-                          <td>{formatMs(stats.p95)}</td>
-                          <td>{formatMs(stats.throughput_per_s)}</td>
+                          <td>{row.rooms}</td>
+                          <td>{formatMs(row.p50)}</td>
+                          <td>{formatMs(row.p95)}</td>
+                          <td>{formatMs(row.throughput)}</td>
                         </>
                       ) : (
-                        <td colSpan={4} className="latency-status">{stats.status}</td>
+                        <td colSpan={4} className="latency-status">{row.status}</td>
                       )}
                     </tr>
                   ))}

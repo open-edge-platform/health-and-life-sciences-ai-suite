@@ -83,9 +83,10 @@ class HubertECGInferenceEngine:
             except Exception as e:
                 print(f"[WARNING] Failed to fix SDPA attention mask: {e}")
 
+        room_id = os.getenv("ROOM_ID")
         self.compiled = instrument(
             self.core.compile_model(ov_model, self.device),
-            workload="ai-ecg",
+            workload=f"ai-ecg-{room_id}" if room_id else "ai-ecg",
             model=os.path.splitext(os.path.basename(self.model_path))[0],
         )
         self.output_port = self.compiled.output(0)

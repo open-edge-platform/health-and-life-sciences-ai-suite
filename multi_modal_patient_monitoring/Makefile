@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
-\.PHONY: init-mdpnp build-mdpnp build-dds-bridge precheck-models run down
+.PHONY: init-mdpnp build-mdpnp build-dds-bridge precheck-models run down
 
 HTTP_PROXY := $(or $(HTTP_PROXY),$(http_proxy))
 HTTPS_PROXY := $(or $(HTTPS_PROXY),$(https_proxy))
