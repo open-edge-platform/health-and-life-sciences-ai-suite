@@ -35,14 +35,6 @@ flowchart LR
 | model-download | `intel/model-download` (OEP) | Downloads Whisper, pyannote and the LLM into `models/`. Runs only during `make download-models` |
 | metrics-collector | `intel/retail-benchmark` | performance-tools: CPU, GPU, NPU, memory and power on `:9000` |
 
-### Low-level design
-
-![Medical Scribe low-level design](docs/user-guide/_assets/low-level-design.png)
-
-Source: [low-level-design.svg](docs/user-guide/_assets/low-level-design.svg).
-What happens internally, step by step, for each user action: doctor voice profile, conversation
-upload, live microphone and SOAP note, with the API calls and what is stored on the host.
-
 Detailed flows: [docs/user-guide/how-it-works.md](docs/user-guide/how-it-works.md).
 
 ## Requirements
