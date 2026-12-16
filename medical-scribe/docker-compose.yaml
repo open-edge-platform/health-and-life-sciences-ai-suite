@@ -82,7 +82,7 @@ services:
     # OEP audio-analyzer with whole-file diarization and speaker profiles (edge-ai-libraries
     # feature/audio-analyzer-speaker-profiles); services/audio-analyzer/entrypoint.sh applies
     # configs/model-config.yaml.
-    image: intel/audio-analyzer:medical-scribe
+    image: intel/audio-analyzer:${TAG}
     container_name: medical-scribe-audio-analyzer
     restart: unless-stopped
     init: true
