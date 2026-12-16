@@ -2,6 +2,10 @@
 
 ![Medical Scribe high-level architecture](_assets/architecture.png)
 
+![Medical Scribe low-level design](_assets/low-level-design.png)
+
+Source: [low-level-design.svg](_assets/low-level-design.svg).
+
 ## Services and responsibilities
 
 | Service | Owns | Talks to |
@@ -9,7 +13,7 @@
 | **gateway** (nginx) | The single entry point: `/` → ui, `/api` → scribe-aggregator (HTTP, server-sent events, WebSocket) | ui, scribe-aggregator |
 | **ui** (Next.js) | Screens only: Today, Consultations, System | `/api` only |
 | **scribe-aggregator** (FastAPI) | The Medical Scribe workflow: consultation API, transcription pipeline, speaker labels, live sessions, SOAP note generation, per-stage timings, metrics proxy. Also owns the data: consultation records and doctor profiles in SQLite (`app/store.py`) | all services below |
-| **audio-analyzer** | Speech to text. OEP audio-analyzer (`intel/audio-analyzer`): Whisper on OpenVINO GenAI; pyannote `speaker-diarization-community-1` over the whole recording with the doctor's voice profile; voice embeddings for enrolment. `services/audio-analyzer/entrypoint.sh` (mounted) maps `configs/model-config.yaml` to its `AUDIO_ANALYZER__*` settings and adds the browser audio formats | — |
+| **audio-analyzer** | Speech to text. OEP audio-analyzer (`intel/audio-analyzer:latest`): Whisper on OpenVINO GenAI; pyannote `speaker-diarization-community-1` over the whole recording with the doctor's voice profile; voice embeddings for enrolment. `services/audio-analyzer/entrypoint.sh` (mounted) maps `configs/model-config.yaml` to its `AUDIO_ANALYZER__*` settings and adds the browser audio formats | — |
 | **ovms** | Text generation. Official OpenVINO Model Server image (`openvino/model_server:2026.4.1-gpu`) serving the model in `configs/model-config.yaml` with the OpenAI chat API; model pulled and loaded at start. `services/ovms/entrypoint.sh` (mounted) maps the config to the server options | — |
 | **model-download** | OEP model-download (`intel/model-download`): downloads Whisper, pyannote and the LLM into `models/`. Started only by `make download-models` | Hugging Face Hub |
 | **metrics-collector** | performance-tools (`intel/retail-benchmark`): CPU, GPU, NPU, memory, power | host `/sys`, `/proc` |
@@ -115,4 +119,4 @@ Consultation status (`status`): `new` → `recording` → `processing` → `tran
 | LLM model from `configs/model-config.yaml`, loaded at start | The service is ready on its own; no UI step loads the model |
 | Official `openvino/model_server` image with Qwen3-4B int4 | No LLM image to build or maintain. Qwen3.5-4B int4 produces garbage text with that image's GPU driver (26.18) on Arrow Lake; Qwen3-4B int4 is correct with it |
 | Models downloaded with OEP model-download (`make download-models`) | One downloader for every model. audio-analyzer provisions through it (`AUDIO_ANALYZER_MODEL_DOWNLOAD_URL`), so the snapshots are the ones it validates at start; OVMS serves the LLM snapshot with `--model_path` |
-| audio-analyzer for speech to text and speakers | One service for both; whole-file diarization with the doctor's speaker profile labels 57 of 58 test segments correctly, against 45 with its per-chunk kiosk mode. Built from edge-ai-libraries (`feature/audio-analyzer-speaker-profiles`) until released |
+| audio-analyzer for speech to text and speakers | One service for both; whole-file diarization with the doctor's speaker profile labels 57 of 58 test segments correctly, against 45 with its per-chunk kiosk mode. Uses the published `intel/audio-analyzer:latest` image |
