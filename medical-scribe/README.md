@@ -30,12 +30,20 @@ flowchart LR
 | gateway | `intel/hl-ai-medical-scribe-gateway` | The only published port. UI at `/`, API at `/api` |
 | ui | `intel/hl-ai-medical-scribe-ui` | Today, Consultations and System pages. Calls only `/api` |
 | scribe-aggregator | `intel/hl-ai-medical-scribe-aggregator` | Consultations, doctors, the transcription pipeline, live sessions, SOAP note streaming, metrics. Stores consultation records (transcript, note, timings) and doctor profiles (voice embedding) in SQLite |
-| audio-analyzer | `intel/audio-analyzer` (OEP, built from edge-ai-libraries, see below) | Speech to text: Whisper on OpenVINO, batch and live (`/v1/realtime`); pyannote speaker diarization over the whole recording, the enrolled doctor recognised by voice; doctor voice embeddings |
+| audio-analyzer | `intel/audio-analyzer:latest` (OEP) | Speech to text: Whisper on OpenVINO, batch and live (`/v1/realtime`); pyannote speaker diarization over the whole recording, the enrolled doctor recognised by voice; doctor voice embeddings |
 | ovms | `openvino/model_server:2026.4.1-gpu` (official) | Text generation: OpenVINO Model Server writing the SOAP note; the model is set in `configs/model-config.yaml` and loaded at start |
 | model-download | `intel/model-download` (OEP) | Downloads Whisper, pyannote and the LLM into `models/`. Runs only during `make download-models` |
 | metrics-collector | `intel/retail-benchmark` | performance-tools: CPU, GPU, NPU, memory and power on `:9000` |
 
-How it works in detail: [docs/user-guide/how-it-works.md](docs/user-guide/how-it-works.md).
+### Low-level design
+
+![Medical Scribe low-level design](docs/user-guide/_assets/low-level-design.png)
+
+Source: [low-level-design.svg](docs/user-guide/_assets/low-level-design.svg).
+What happens internally, step by step, for each user action: doctor voice profile, conversation
+upload, live microphone and SOAP note, with the API calls and what is stored on the host.
+
+Detailed flows: [docs/user-guide/how-it-works.md](docs/user-guide/how-it-works.md).
 
 ## Requirements
 
@@ -54,15 +62,8 @@ make up                    # published images (REGISTRY=true); waits until healt
 make up REGISTRY=false     # or: build the app images from source, then start
 ```
 
-Speech to text uses audio-analyzer with whole-file diarization and speaker profiles, which is not
-published yet. Build it once from
-[edge-ai-libraries](https://github.com/open-edge-platform/edge-ai-libraries) (branch
-`feature/audio-analyzer-speaker-profiles`):
-
-```bash
-cd edge-ai-libraries/microservices/audio-analyzer
-RELEASE_TAG=latest docker compose build audio-analyzer   # intel/audio-analyzer:latest (the TAG `make up` uses)
-```
+Speech to text uses the published `intel/audio-analyzer:latest` image, including whole-file
+diarization and speaker-profile support. Compose uses the same `TAG` value as the suite images.
 
 Open <http://127.0.0.1:8080>.
 
