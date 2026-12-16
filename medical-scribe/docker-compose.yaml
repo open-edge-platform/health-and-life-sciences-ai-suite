@@ -1,0 +1,217 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+#
+# Medical Scribe as a standalone suite app. Run with `make up` (see README.md); REGISTRY=false builds
+# the app images from source.
+#
+#   gateway            the only published port: UI at /, API at /api
+#   ui                 Next.js, presentation only
+#   scribe-aggregator  the Medical Scribe API: encounters, pipeline, live, SOAP note, metrics;
+#                      stores encounters and doctor profiles (SQLite)
+#   audio-analyzer     intel/audio-analyzer (OEP): speech to text, Whisper + pyannote speakers  GPU / NPU / CPU
+#   ovms               OpenVINO Model Server: text generation, model loaded at start  GPU / NPU / CPU
+#   model-download     intel/model-download (OEP): only for `make download-models`
+#   metrics-collector  performance-tools: CPU, GPU, NPU, memory, power  (host network, privileged)
+#
+# Models and devices: configs/model-config.yaml (read by each AI service at start).
+
+name: medical-scribe
+
+networks:
+  scribe:
+    name: medical-scribe
+
+services:
+  gateway:
+    build:
+      context: ./services/gateway
+      dockerfile: Dockerfile
+    image: ${REGISTRY_URL:-intel/}hl-ai-medical-scribe-gateway:${TAG:-latest}
+    container_name: medical-scribe-gateway
+    restart: unless-stopped
+    init: true
+    networks:
+      - scribe
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${UI_PORT:-8080}:8080"
+    depends_on:
+      ui:
+        condition: service_healthy
+      scribe-aggregator:
+        condition: service_healthy
+
+  ui:
+    build:
+      context: ./services/ui
+      dockerfile: Dockerfile
+      args:
+        http_proxy: ${http_proxy:-}
+        https_proxy: ${https_proxy:-}
+        no_proxy: ${no_proxy:-}
+    image: ${REGISTRY_URL:-intel/}hl-ai-medical-scribe-ui:${TAG:-latest}
+    container_name: medical-scribe-ui
+    restart: unless-stopped
+    init: true
+    networks:
+      - scribe
+
+  scribe-aggregator:
+    build:
+      context: ./services/scribe-aggregator
+      dockerfile: Dockerfile
+      args:
+        http_proxy: ${http_proxy:-}
+        https_proxy: ${https_proxy:-}
+    image: ${REGISTRY_URL:-intel/}hl-ai-medical-scribe-aggregator:${TAG:-latest}
+    container_name: medical-scribe-aggregator
+    restart: unless-stopped
+    init: true
+    networks:
+      - scribe
+    environment:
+      - METRICS_URL=http://host.docker.internal:9000
+      - MODEL_CONFIG=/configs/model-config.yaml
+    volumes:
+      - ./configs:/configs:ro
+      # Consultations and doctor profiles (SQLite): clinical data, kept on the host data folder.
+      - ${DATA_DIR:-./data}/encounter-store:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  audio-analyzer:
+    # OEP audio-analyzer with whole-file diarization and speaker profiles (edge-ai-libraries
+    # feature/audio-analyzer-speaker-profiles); services/audio-analyzer/entrypoint.sh applies
+    # configs/model-config.yaml.
+    image: intel/audio-analyzer:medical-scribe
+    container_name: medical-scribe-audio-analyzer
+    restart: unless-stopped
+    init: true
+    networks:
+      - scribe
+    entrypoint: ["/bin/sh", "/opt/scribe/entrypoint.sh"]
+    environment:
+      - http_proxy=${http_proxy:-}
+      - https_proxy=${https_proxy:-}
+      - HTTP_PROXY=${http_proxy:-}
+      - HTTPS_PROXY=${https_proxy:-}
+      - no_proxy=localhost,127.0.0.1,audio-analyzer,ovms,scribe-aggregator,ui,gateway,model-download
+      - NO_PROXY=localhost,127.0.0.1,audio-analyzer,ovms,scribe-aggregator,ui,gateway,model-download
+      - HF_TOKEN=${HF_TOKEN:-}
+      - AUDIO_ANALYZER_SERVER_PORT=8002
+    devices:
+      - "/dev/dri:/dev/dri"
+      - "${NPU_DEVICE:-/dev/null}:/dev/accel/accel0"
+    group_add:
+      - "${RENDER_GID:-992}"
+      - "${VIDEO_GID:-44}"
+    volumes:
+      - ./services/audio-analyzer/entrypoint.sh:/opt/scribe/entrypoint.sh:ro
+      - ./libs/scripts/model_config.py:/opt/scribe/model_config.py:ro
+      - ./configs:/configs:ro
+      # Whisper and pyannote snapshots, the Whisper OpenVINO export; the root model-download writes to.
+      - ${MODELS_DIR:-./models}:/app/audio_analyzer/models
+      # Uploaded audio per request: clinical data, kept on the host data folder, not in the container.
+      - ${DATA_DIR:-./data}/speech-to-text:/app/audio_analyzer/storage
+    healthcheck:
+      # The port opens only once the model is exported, loaded and warmed up.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      # First start downloads Whisper and exports it to OpenVINO.
+      start_period: 20m
+
+  ovms:
+    # Official OpenVINO Model Server image; services/ovms/entrypoint.sh applies
+    # configs/model-config.yaml.
+    image: openvino/model_server:${OVMS_TAG:-2026.4.1-gpu}
+    container_name: medical-scribe-ovms
+    restart: unless-stopped
+    init: true
+    networks:
+      - scribe
+    # The uid audio-analyzer also runs as, so both can write the host models folder.
+    user: "1000:1000"
+    entrypoint: ["/bin/bash", "/opt/scribe/entrypoint.sh"]
+    environment:
+      - http_proxy=${http_proxy:-}
+      - https_proxy=${https_proxy:-}
+      - HTTP_PROXY=${http_proxy:-}
+      - HTTPS_PROXY=${https_proxy:-}
+      - no_proxy=localhost,127.0.0.1,audio-analyzer,ovms,scribe-aggregator,ui,gateway,model-download
+      - NO_PROXY=localhost,127.0.0.1,audio-analyzer,ovms,scribe-aggregator,ui,gateway,model-download
+      - HF_TOKEN=${HF_TOKEN:-}
+    devices:
+      - "/dev/dri:/dev/dri"
+      - "${NPU_DEVICE:-/dev/null}:/dev/accel/accel0"
+    group_add:
+      - "${RENDER_GID:-992}"
+      - "${VIDEO_GID:-44}"
+    volumes:
+      - ./services/ovms/entrypoint.sh:/opt/scribe/entrypoint.sh:ro
+      - ./configs:/configs:ro
+      - ${MODELS_DIR:-./models}/text-generation:/models
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8004/v2/health/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      # First start downloads the model.
+      start_period: 30m
+    # Loading the LLM while Whisper also initialises the GPU can crash OVMS: one after the other.
+    depends_on:
+      audio-analyzer:
+        condition: service_healthy
+
+  model-download:
+    # OEP model-download, only for `make download-models`: audio-analyzer and libs/scripts/download_llm.py
+    # download the models in configs/model-config.yaml through it into the host models folder.
+    image: intel/model-download:${TAG}
+    container_name: medical-scribe-model-download
+    profiles: ["download"]
+    restart: "no"
+    init: true
+    networks:
+      - scribe
+    command: ["--plugins", "huggingface"]
+    user: "1000:1000"
+    environment:
+      - http_proxy=${http_proxy:-}
+      - https_proxy=${https_proxy:-}
+      - HTTP_PROXY=${http_proxy:-}
+      - HTTPS_PROXY=${https_proxy:-}
+      - no_proxy=localhost,127.0.0.1,audio-analyzer,ovms,scribe-aggregator,ui,gateway,model-download
+      - NO_PROXY=localhost,127.0.0.1,audio-analyzer,ovms,scribe-aggregator,ui,gateway,model-download
+      - HF_TOKEN=${HF_TOKEN:-}
+    volumes:
+      - ${MODELS_DIR:-./models}:/opt/models
+      - ./configs:/configs:ro
+      - ./libs/scripts/download_llm.py:/opt/scribe/download_llm.py:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # Installs its plugin dependencies when it starts.
+      start_period: 10m
+
+  metrics-collector:
+    # performance-tools (intel-retail/performance-tools), as multi_modal_patient_monitoring uses it:
+    # CPU / GPU / NPU / memory / power over HTTP on :9000. Needs the host's /sys and /proc.
+    image: intel/retail-benchmark:${TAG}
+    container_name: medical-scribe-metrics-collector
+    restart: unless-stopped
+    privileged: true
+    pid: host
+    network_mode: "host"
+    environment:
+      - NPU_LOG=/tmp/results/npu_usage.csv
+      - RESULTS_DIR=/tmp/results
+      - QMASSA_CYCLE_SECONDS=180
+    volumes:
+      - ${METRICS_DIR:-./metrics}:/tmp/results
+      - /sys/devices:/sys/devices
+      - /dev/dri:/dev/dri:rw
+      - /sys/class/drm:/sys/class/drm:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /proc:/proc
