@@ -11,9 +11,9 @@ from load import load_recording
 
 class OpenECGTest(unittest.TestCase):
     def test_bundled_recording(self):
-        recording = Path(__file__).resolve().parents[1] / 'data' / 'A00001.mat'
+        recording = Path(__file__).resolve().parents[1] / 'data' / 'ptbxl_00001_hr.mat'
         names, signals, rate, gain = load_recording(recording)
-        self.assertEqual((names, rate, gain), (['ECG'], 300, 1000))
+        self.assertEqual((len(names), signals.shape, rate, gain), (12, (12, 5000), 500, 1000))
         reading = analyze_lead(signals[0], rate, gain)
         self.assertIn(reading['rhythm'], reading['rhythm_sample_fractions'])
         self.assertAlmostEqual(sum(reading['rhythm_sample_fractions'].values()), 1.0)
