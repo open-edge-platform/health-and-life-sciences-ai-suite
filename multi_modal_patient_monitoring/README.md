@@ -43,7 +43,58 @@ Before running `make run`, place source models in these exact paths:
 - `models/downloads/3d-pose/`
 - `models/downloads/ai-ecg/` (local Hugging Face model folder)
 
-`make run` validates these paths.
+`make run` on Linux and `setup_win.bat` or `start_win.bat` on Windows validate these paths.
+
+### Windows 11 CPU Preview
+
+Use Docker Desktop with the WSL 2 backend, **Linux containers**, and Docker Compose
+2.24.4 or newer. No Windows installation of Make, Java, or Gradle is needed. This
+preview uses the existing Linux images. It does not install Docker, drivers, or models.
+
+Review [model staging and licensing](./docs/user-guide/get-started.md#4-stage-models-manually).
+Place `mtts_can.hdf5` under `models/downloads/rppg/` and `human-pose-estimation-3d.tar.gz`
+under `models/downloads/3d-pose/`. With the Hugging Face CLI installed, run the following
+from the project directory in PowerShell:
+
+```powershell
+hf download Edoardo-BS/hubert-ecg-small --local-dir models/downloads/ai-ecg/hubert-ecg-small
+.\setup_win.bat
+.\start_win.bat
+```
+
+Open <http://localhost:3000> and press **Start**. Check for simulated bedside
+waveforms, ECG results, rPPG readings and moving pose video. Startup may take longer
+on the first run while the assets container prepares models and downloads videos.
+
+```powershell
+.\stop_win.bat
+.\start_win.bat --sdc -SdcExtraDevices "room,room"
+```
+
+Stop the stack before switching profiles. In SDC mode, verify that rooms appear
+on the Central station and that adding and removing a room works. Use `-DeviceSource openice`
+to override `DEVICE_SOURCE` in the environment or `configs/device.env`. Add `-Tag <tag>`
+to select a different image tag, or `--build` to build locally. Local OpenICE builds
+initialize the Git submodule automatically. Use a fresh checkout with LF line endings
+for Linux shell scripts and `gradlew`.
+
+If all images for your profile are already loaded into Docker Desktop, start with
+`.\start_win.bat -UseLocalImages` or `.\start_win.bat --sdc -UseLocalImages` to skip
+registry pulls. This option cannot be combined with `--build`. The assets service
+still needs network access for any missing reference videos.
+
+The PowerShell launcher also accepts `init-mdpnp`, `build-mdpnp`, `build-dds-bridge`,
+`precheck-models`, `config`, `run`, and `down`. The two build commands compile inside
+Docker builder stages, not into Windows host directories. To test both merged profiles
+without models or a running Docker engine, run `.\scripts\windows\test-config.ps1`
+with the Docker CLI and Compose plugin installed.
+
+The Windows override shares the aggregator's private network namespace among backend
+containers so their loopback connections still work. Only the local dashboard port is
+published. The preview targets simulated devices; LAN discovery and Intel GPU/NPU
+access are not validated. Windows host telemetry and dashboard inference charts are
+unavailable in this mode. Empty charts are not measurements. Linux deployments
+continue to use `make` and the original Compose file.
 
 ## How It Works
 
