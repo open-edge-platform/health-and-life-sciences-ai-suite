@@ -22,26 +22,24 @@ services:
     <<: *backend
     devices: !reset []
     group_add: !reset []
-    environment:
-      ECG_DEVICE: CPU
 
   3dpose-estimation:
     <<: *backend
     devices: !reset []
     group_add: !reset []
-    environment:
-      POSE_3D_DEVICE: CPU
 
   rppg:
     <<: *backend
     devices: !reset []
     group_add: !reset []
     environment:
-      RPPG_DEVICE: CPU
+      RPPG_FALLBACK_DEVICE: ''
 
   ui:
+    environment:
+      NGINX_ENVSUBST_FILTER: '^(POSE_3D_DEVICE|RPPG_DEVICE|ECG_DEVICE|MDPNP_DEVICE)$$'
     extra_hosts: !reset []
     ports: !override
       - '127.0.0.1:3000:3000'
     volumes:
-      - ./services/ui/nginx.windows.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./services/ui/nginx.windows.conf:/etc/nginx/templates/default.conf.template:ro

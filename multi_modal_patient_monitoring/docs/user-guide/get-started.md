@@ -1,8 +1,10 @@
 # Get Started
 
-This guide walks you through building and running the multi‑modal patient monitoring reference
-application, including the rPPG (remote photoplethysmography) service running on Intel CPU,
-GPU, or NPU.
+**Windows 11:** Follow [Run on Windows 11](./get-started/windows.md) for the
+Docker Desktop and PowerShell workflow. You do not need Make or a separate Ubuntu installation.
+
+The commands below are for **Linux**. Both platforms use the same source models
+and Linux container images.
 
 ## Prerequisites
 
@@ -235,5 +237,6 @@ the `metrics` directory on the host, and may also expose summarized metrics via 
 :hidden:
 
 get-started/system-requirements.md
+get-started/windows.md
 :::
 hide_directive-->

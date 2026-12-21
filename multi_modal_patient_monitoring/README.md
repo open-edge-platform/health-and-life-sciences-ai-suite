@@ -23,78 +23,43 @@ Outputs from these workloads are consolidated into a 2×2 layout, showing each s
 The solution is intended to:
 
 - Showcase multi‑modal AI capabilities of Intel Core Ultra
-- Run on Ubuntu 24.04 with containerized workloads
+- Run Linux containers on Ubuntu 24.04 or on Windows 11 through Docker Desktop and WSL 2 (preview)
 - Be startable with a **single command** from a clean system (end‑to‑end setup and launch targeted in ≤ 30 minutes)
 
 Secure provisioning (for example, Polaris Peak integration) is not part of the initial implementation, but the architecture is intended to be extensible for future security integrations.
 
 ## Get Started
 
-To see the system requirements and other installations, see the following guides:
+- [Windows 11 setup and troubleshooting](./docs/user-guide/get-started/windows.md): PowerShell, Docker Desktop, WSL 2 and model downloads.
+- [Ubuntu setup](./docs/user-guide/get-started.md): Docker Engine, Make and Bash.
+- [System requirements](./docs/user-guide/get-started/system-requirements.md): Hardware, software and network requirements.
 
-- [Get Started](./docs/user-guide/get-started.md): Follow step-by-step instructions to set up the application.
-- [System Requirements](./docs/user-guide/get-started/system-requirements.md): Check the hardware and software requirements for deploying the application.
+Both platforms require [three manually staged source models](./docs/user-guide/get-started.md#4-stage-models-manually)
+under `models/downloads`, even when using prebuilt images.
 
-### Manual Model Staging (Required)
+### Windows 11 Docker Preview
 
-Before running `make run`, place source models in these exact paths:
-
-- `models/downloads/rppg/`
-- `models/downloads/3d-pose/`
-- `models/downloads/ai-ecg/` (local Hugging Face model folder)
-
-`make run` on Linux and `setup_win.bat` or `start_win.bat` on Windows validate these paths.
-
-### Windows 11 CPU Preview
-
-Use Docker Desktop with the WSL 2 backend, **Linux containers**, and Docker Compose
-2.24.4 or newer. No Windows installation of Make, Java, or Gradle is needed. This
-preview uses the existing Linux images. It does not install Docker, drivers, or models.
-
-Review [model staging and licensing](./docs/user-guide/get-started.md#4-stage-models-manually).
-Place `mtts_can.hdf5` under `models/downloads/rppg/` and `human-pose-estimation-3d.tar.gz`
-under `models/downloads/3d-pose/`. With the Hugging Face CLI installed, run the following
-from the project directory in PowerShell:
+After [preparing Windows and staging the models](./docs/user-guide/get-started/windows.md),
+start Docker Desktop in Linux container mode. From this directory in PowerShell,
+choose **one** command:
 
 ```powershell
-hf download Edoardo-BS/hubert-ecg-small --local-dir models/downloads/ai-ecg/hubert-ecg-small
-.\setup_win.bat
+# First run: obtain published images
 .\start_win.bat
+
+# Subsequent runs: use images already in Docker Desktop
+.\start_win.bat -UseLocalImages
+
+# No compatible GPU: run all three models on CPU
+.\start_win.bat -PoseDevice CPU -RppgDevice CPU -EcgDevice CPU
 ```
 
-Open <http://localhost:3000> and press **Start**. Check for simulated bedside
-waveforms, ECG results, rPPG readings and moving pose video. Startup may take longer
-on the first run while the assets container prepares models and downloads videos.
+Open <http://localhost:3000> and press **Start** to stream simulated data.
+Run `.\stop_win.bat` to shut down the stack or before [switching to SDC](./docs/user-guide/get-started/windows.md#switch-between-openice-and-sdc).
 
-```powershell
-.\stop_win.bat
-.\start_win.bat --sdc -SdcExtraDevices "room,room"
-```
-
-Stop the stack before switching profiles. In SDC mode, verify that rooms appear
-on the Central station and that adding and removing a room works. Use `-DeviceSource openice`
-to override `DEVICE_SOURCE` in the environment or `configs/device.env`. Add `-Tag <tag>`
-to select a different image tag, or `--build` to build locally. Local OpenICE builds
-initialize the Git submodule automatically. Use a fresh checkout with LF line endings
-for Linux shell scripts and `gradlew`.
-
-If all images for your profile are already loaded into Docker Desktop, start with
-`.\start_win.bat -UseLocalImages` or `.\start_win.bat --sdc -UseLocalImages` to skip
-registry pulls. This option cannot be combined with `--build`. The assets service
-still needs network access for any missing reference videos.
-
-The PowerShell launcher also accepts `init-mdpnp`, `build-mdpnp`, `build-dds-bridge`,
-`precheck-models`, `config`, `run`, and `down`. The two build commands compile inside
-Docker builder stages, not into Windows host directories. To test both merged profiles
-without models or a running Docker engine, run `.\scripts\windows\test-config.ps1`
-with the Docker CLI and Compose plugin installed.
-
-The Windows override shares the aggregator's private network namespace among backend
-containers so their loopback connections still work. Only the local dashboard port is
-published. The preview targets simulated devices; LAN discovery and Intel GPU/NPU
-access are not validated. Windows host telemetry and dashboard inference charts are
-unavailable in this mode. Empty charts are not measurements. Linux deployments
-continue to use `make` and the original Compose file.
+OpenICE is the default. AI-ECG, rPPG and 3D pose default to GPU, and MDPnP uses CPU.
+See [device selection](./docs/user-guide/get-started/windows.md#change-inference-devices)
+for per-model overrides and NPU limitations. Windows host telemetry is unavailable.
 
 ## How It Works
 

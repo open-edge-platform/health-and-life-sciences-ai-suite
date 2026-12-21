@@ -19,6 +19,27 @@ The main services in this deployment are:
 
 The following sections describe each service in more detail.
 
+### Windows deployment
+
+The [Windows preview](./get-started/windows.md) uses the same Linux images on
+Docker Desktop with WSL 2. The Windows launch sequence is:
+
+1. `start_win.bat` calls `scripts/windows/mmpm.ps1 run` and forwards the options.
+2. PowerShell checks Docker and model paths, chooses OpenICE or SDC and sets
+  the control URLs and gRPC ports for that source.
+3. Compose merges `docker-compose.yaml`, `docker-compose.windows.yaml` and the
+  device settings generated in memory. The launcher checks accelerator access
+  in the selected images before starting the application.
+4. The backend services share the aggregator's private network namespace. They
+  can keep using `localhost` to talk to each other without exposing those ports
+  to Windows. The UI's Nginx proxy forwards `/api/` to port `8001` and
+  `/pose-stream/` to port `8085` on that network. Only `127.0.0.1:3000` is
+  published on Windows.
+5. Compose runs the containers in the background. After the assets job succeeds,
+  the model services can load their converted files. Press **Start** in the
+  browser to stream the simulated workloads. Closing PowerShell does not stop
+  Docker. Use `stop_win.bat` to remove the stack.
+
 ### Patient Monitoring Assets Service
 
 The **patient-monitoring-assets** service is responsible for preparing all AI assets required
@@ -64,7 +85,7 @@ The rPPG service performs remote photoplethysmography on patient video streams t
 
 The rPPG service also exposes a small HTTP control API to start/stop streaming, allowing dynamic control during demos or testing.
 
-### Metrics Collector Service
+### Metrics Collector Service (Linux only)
 
 The **metrics-collector** service gathers hardware and system metrics from the host to provide
 observability of AI workloads:
@@ -108,8 +129,8 @@ chunks. The simulator generates ECG lead II at 250 Hz, pleth at 100 Hz, arterial
 The `sdc-bridge` service discovers providers in the configured facility, subscribes to their
 reports, maps the SDC codes to the existing MMPM vital names, and forwards updates to the
 patient-monitoring aggregator over gRPC. The UI displays all discovered rooms on the Central
-station page. Only `room-01` carries the live rPPG and AI-ECG workloads; adding other rooms
-increases simulated device and telemetry load, not the number of AI inference pipelines.
+station page. `room-01` is the primary room. With the default per-room AI setting,
+each additional AI room starts extra inference workers and increases resource use.
 
 ## Data and Control Flows
 
@@ -118,10 +139,10 @@ Putting the pieces together:
 1. **Assets initialization** – patient-monitoring-assets populates the shared `models` and
    `videos` volumes.
 2. **RPPG inference** – the rPPG service reads video frames, preprocesses them, and runs the model on Intel hardware (CPU/GPU/NPU) via OpenVINO.
-3. **Vitals aggregation** – rPPG streams waveform and numeric vitals to
-   patient-monitoring-aggregator over gRPC.
-4. **Monitoring and observability** – metrics-collector continuously records hardware
-   utilization and other system metrics.
+3. **Vitals aggregation** – rPPG streams vitals directly to the aggregator in OpenICE
+  mode or through the gateway and bridge in SDC mode.
+4. **Monitoring and observability** – the models write inference snapshots on both
+  platforms. The Linux metrics collector also records host utilization.
 5. **Visualization** – the UI queries the aggregator (and optionally metrics endpoints) to
    present vitals and system status to end‑users.
 

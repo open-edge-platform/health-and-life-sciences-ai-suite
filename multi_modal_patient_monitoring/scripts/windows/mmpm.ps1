@@ -7,6 +7,12 @@ param(
     [string]$DeviceSource,
     [string]$SdcExtraDevices = $env:SDC_EXTRA_DEVICES,
     [string]$Tag = $env:TAG,
+    [ValidateSet('CPU', 'GPU', 'NPU')]
+    [string]$PoseDevice = 'GPU',
+    [ValidateSet('CPU', 'GPU', 'NPU')]
+    [string]$RppgDevice = 'GPU',
+    [ValidateSet('CPU', 'GPU', 'NPU')]
+    [string]$EcgDevice = 'GPU',
     [Alias('-build')]
     [switch]$Build,
     [switch]$UseLocalImages,
@@ -39,6 +45,56 @@ function Initialize-Mdpnp {
 function Invoke-Docker {
     & docker @args
     if ($LASTEXITCODE -ne 0) { throw "Docker command failed (exit $LASTEXITCODE)." }
+}
+
+function Invoke-Stack {
+    $override | & docker @compose -f - @args
+    if ($LASTEXITCODE -ne 0) { throw "Docker Compose failed (exit $LASTEXITCODE)." }
+}
+
+function New-DeviceOverride {
+    $devices = @{
+        POSE_3D_DEVICE = $PoseDevice.ToUpperInvariant()
+        RPPG_DEVICE = $RppgDevice.ToUpperInvariant()
+        ECG_DEVICE = $EcgDevice.ToUpperInvariant()
+        MDPNP_DEVICE = 'CPU'
+    }
+    $services = @{ ui = @{ environment = $devices } }
+    foreach ($name in $workloads.Keys) {
+        $key = $workloads[$name]
+        $service = @{ environment = @{ $key = $devices[$key] } }
+        switch ($devices[$key]) {
+            'GPU' {
+                $service.devices = @('/dev/dxg:/dev/dxg', '/dev/dri:/dev/dri')
+                $service.volumes = @('/usr/lib/wsl:/usr/lib/wsl:ro')
+            }
+            'NPU' {
+                $service.devices = @('/dev/accel/accel0:/dev/accel/accel0')
+                $service.environment.ZE_ENABLE_ALT_DRIVERS = 'libze_intel_npu.so'
+            }
+        }
+        $services[$name] = $service
+    }
+    return $services
+}
+
+function Confirm-Accelerators {
+    param($Images)
+    foreach ($name in $workloads.Keys) {
+        $service = $allocation[$name]
+        $target = $service.environment[$workloads[$name]]
+        if ($target -eq 'CPU') { continue }
+        $probe = @('run', '--rm', '--network', 'none', '--pull', 'never', '--entrypoint', 'python')
+        foreach ($device in $service.devices) { $probe += @('--device', $device) }
+        foreach ($volume in $service.volumes) { $probe += @('--volume', $volume) }
+        foreach ($key in $service.environment.Keys) { $probe += @('--env', "$key=$($service.environment[$key])") }
+        $probe += @($Images.$name.image, '-c', "import openvino as ov; core = ov.Core(); print(core.get_property('$target', 'FULL_DEVICE_NAME'))")
+        Write-Host "Checking $name on $target in Docker..."
+        & docker @probe
+        if ($LASTEXITCODE -ne 0) {
+            throw "$name cannot use $target in Docker. Check the local image and device mappings ($($service.devices -join ', ')), or select CPU."
+        }
+    }
 }
 
 function Confirm-Docker {
@@ -101,14 +157,23 @@ try {
         Invoke-Docker @compose --profile openice --profile sdc down
         return
     }
-    if ($Action -eq 'config') { Invoke-Docker @compose config --format json; return }
-    Invoke-Docker @compose config --quiet
-    if ($Action -eq 'setup') { Write-Host "Windows CPU preflight passed ($DeviceSource)."; return }
+    $workloads = @{ '3dpose-estimation' = 'POSE_3D_DEVICE'; rppg = 'RPPG_DEVICE'; 'ai-ecg' = 'ECG_DEVICE' }
+    $allocation = New-DeviceOverride
+    $override = @{ services = $allocation } | ConvertTo-Json -Depth 6 -Compress
+    if ($Action -eq 'config') { Invoke-Stack config --format json; return }
+    $config = Invoke-Stack config --format json | Out-String | ConvertFrom-Json
+    $accelerated = $PoseDevice -ne 'CPU' -or $RppgDevice -ne 'CPU' -or $EcgDevice -ne 'CPU'
+    if ($accelerated) {
+        if ($Action -eq 'run' -and $Build) { Invoke-Stack build }
+        elseif ($Action -eq 'run' -and !$UseLocalImages) { Invoke-Stack pull }
+        Confirm-Accelerators $config.services
+    }
+    Write-Host "Windows $DeviceSource devices: 3D pose=$PoseDevice, rPPG=$RppgDevice, AI-ECG=$EcgDevice"
+    if ($Action -eq 'setup') { Write-Host 'Windows preflight passed.'; return }
 
-    Write-Host "Starting $DeviceSource with CPU inference on Windows."
-    if ($Build) { Invoke-Docker @compose up --build -d }
-    elseif ($UseLocalImages) { Invoke-Docker @compose up --no-build --pull never -d }
-    else { Invoke-Docker @compose up --no-build -d }
+    if ($accelerated -or $UseLocalImages) { Invoke-Stack up --no-build --pull never -d }
+    elseif ($Build) { Invoke-Stack up --build -d }
+    else { Invoke-Stack up --no-build -d }
     Write-Host 'Dashboard: http://localhost:3000'
 } finally {
     foreach ($key in $savedEnvironment.Keys) {
