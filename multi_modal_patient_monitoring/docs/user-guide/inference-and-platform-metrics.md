@@ -1,5 +1,12 @@
 # Real-Time Platform Sizing and Resource Telemetry
 
+**Windows preview:** The privileged Linux collector described below is disabled.
+The Windows proxy returns configured device names and empty telemetry series,
+not Windows hardware measurements. To check actual execution devices and model
+timings, use the [Windows inference snapshots](./get-started/windows.md#5-verify-the-running-application)
+in `metrics/inference_*.json`. The `avg` field is model inference time in milliseconds,
+not end-to-end video or dashboard latency.
+
 Status: **Implemented** (additive; existing vitals, metrics and control flows are unchanged).
 
 ## 1. Goal

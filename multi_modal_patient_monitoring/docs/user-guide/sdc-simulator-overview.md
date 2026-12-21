@@ -379,6 +379,10 @@ and setting its location to `fac=MMPM` would be needed.
 
 ## Showcase Walkthrough
 
+On Windows, use the [SDC startup and room controls](./get-started/windows.md#switch-between-openice-and-sdc)
+and the [PowerShell verification commands](./sdc-device-source.md#verify).
+The following commands and direct host ports are for Linux.
+
 1. Start the application in SDC mode:
 
    ```bash

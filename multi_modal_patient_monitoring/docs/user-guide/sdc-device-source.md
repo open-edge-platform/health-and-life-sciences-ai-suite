@@ -13,6 +13,13 @@ rooms and a **Central station** view (see [Multiple Rooms](#multiple-rooms)).
 
 ## Run in SDC Mode
 
+**Windows 11:** Stop the current profile with `.\stop_win.bat` before switching.
+From PowerShell, run `.\start_win.bat -DeviceSource sdc`. Add `-UseLocalImages`
+only when the SDC gateway and bridge images are also cached. See the
+[Windows profile instructions](./get-started/windows.md#switch-between-openice-and-sdc).
+
+**Linux:**
+
 ```bash
 make run DEVICE_SOURCE=sdc                  # registry images
 make run REGISTRY=false DEVICE_SOURCE=sdc   # build images locally
@@ -447,10 +454,23 @@ must be confirmed against the NIST RTMMS term list before clinical use.
 | 8092 | `sdc-bridge` | Control API: `/start`, `/stop`, `/status`, `/beds`, `/predict_stream_next`, `/health` |
 | 50051 | Aggregator | gRPC `Vital` input (unchanged) |
 
-All SDC services use host networking, so WS-Discovery multicast reaches the host's network
-interface. Set `SDC_BIND_IP` if the host has more than one interface.
+On native Linux, the SDC services use host networking. Set `SDC_BIND_IP` if the
+host has more than one interface. On Windows, the simulator and bridge share a
+private Docker network namespace. These ports are internal; do not set
+`SDC_BIND_IP` to the Windows host address.
 
 ## Verify
+
+**Windows PowerShell:** Use the dashboard proxy. The gateway lists simulated
+rooms under `devices`; the bridge lists discovered rooms under `beds`. After
+discovery, check that each expected room has `connected` set to `True`.
+
+```powershell
+(Invoke-RestMethod http://localhost:3000/api/devices).devices
+(Invoke-RestMethod http://localhost:3000/api/beds).beds
+```
+
+**Linux:**
 
 ```bash
 docker ps --format '{{.Names}}'          # sdc-gateway and sdc-bridge, no mdpnp / dds-bridge

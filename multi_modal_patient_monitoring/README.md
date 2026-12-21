@@ -23,27 +23,43 @@ Outputs from these workloads are consolidated into a 2×2 layout, showing each s
 The solution is intended to:
 
 - Showcase multi‑modal AI capabilities of Intel Core Ultra
-- Run on Ubuntu 24.04 with containerized workloads
+- Run Linux containers on Ubuntu 24.04 or on Windows 11 through Docker Desktop and WSL 2 (preview)
 - Be startable with a **single command** from a clean system (end‑to‑end setup and launch targeted in ≤ 30 minutes)
 
 Secure provisioning (for example, Polaris Peak integration) is not part of the initial implementation, but the architecture is intended to be extensible for future security integrations.
 
 ## Get Started
 
-To see the system requirements and other installations, see the following guides:
+- [Windows 11 setup and troubleshooting](./docs/user-guide/get-started/windows.md): PowerShell, Docker Desktop, WSL 2 and model downloads.
+- [Ubuntu setup](./docs/user-guide/get-started.md): Docker Engine, Make and Bash.
+- [System requirements](./docs/user-guide/get-started/system-requirements.md): Hardware, software and network requirements.
 
-- [Get Started](./docs/user-guide/get-started.md): Follow step-by-step instructions to set up the application.
-- [System Requirements](./docs/user-guide/get-started/system-requirements.md): Check the hardware and software requirements for deploying the application.
+Both platforms require [three manually staged source models](./docs/user-guide/get-started.md#4-stage-models-manually)
+under `models/downloads`, even when using prebuilt images.
 
-### Manual Model Staging (Required)
+### Windows 11 Docker Preview
 
-Before running `make run`, place source models in these exact paths:
+After [preparing Windows and staging the models](./docs/user-guide/get-started/windows.md),
+start Docker Desktop in Linux container mode. From this directory in PowerShell,
+choose **one** command:
 
-- `models/downloads/rppg/`
-- `models/downloads/3d-pose/`
-- `models/downloads/ai-ecg/` (local Hugging Face model folder)
+```powershell
+# First run: obtain published images
+.\start_win.bat
 
-`make run` validates these paths.
+# Subsequent runs: use images already in Docker Desktop
+.\start_win.bat -UseLocalImages
+
+# No compatible GPU: run all three models on CPU
+.\start_win.bat -PoseDevice CPU -RppgDevice CPU -EcgDevice CPU
+```
+
+Open <http://localhost:3000> and press **Start** to stream simulated data.
+Run `.\stop_win.bat` to shut down the stack or before [switching to SDC](./docs/user-guide/get-started/windows.md#switch-between-openice-and-sdc).
+
+OpenICE is the default. AI-ECG, rPPG and 3D pose default to GPU, and MDPnP uses CPU.
+See [device selection](./docs/user-guide/get-started/windows.md#change-inference-devices)
+for per-model overrides and NPU limitations. Windows host telemetry is unavailable.
 
 ## How It Works
 
