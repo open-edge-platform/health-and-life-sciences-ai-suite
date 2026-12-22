@@ -30,10 +30,24 @@ th { position: sticky; top: 0; background: var(--card); }
 tr.t1 td:first-child { border-left: 4px solid var(--green); } tr.t2 td:first-child { border-left: 4px solid var(--amber); }
 tr.t2 { background: #fff7ea; }
 .sev-fail { color: var(--red); font-weight: 600; } .sev-warn { color: var(--amber); font-weight: 600; }
-.pipeline { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
-.stage { flex: 1; min-width: 150px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: #fafbfc; }
-.stage .n { font-weight: 600; } .stage .d { color: var(--blue); font-size: 12px; } .stage .m { color: var(--muted); font-size: 12px; }
-.arrow { align-self: center; color: var(--muted); }
+.pipeline { display: flex; gap: 8px; align-items: stretch; }
+.pipeline > .stage { flex: 1; min-width: 150px; }
+.stage { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: #fafbfc; line-height: 1.25; }
+.stage .n { font-weight: 600; } .stage .d { color: var(--blue); font-size: 11px; } .stage .m { color: var(--muted); font-size: 11px; }
+.parallel-stages { flex: 2; display: grid; grid-template-columns: minmax(150px, 1fr); gap: 4px; }
+.parallel-stages .stage { min-height: 34px; }
+.compact-stage { display: flex; align-items: center; white-space: nowrap; overflow: hidden; font-size: 12px; }
+.compact-stage .n { flex: 0 0 auto; }
+.compact-stage .d { flex: 0 0 auto; }
+.compact-stage .m { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.compact-divider { color: var(--muted); margin: 0 10px; flex: 0 0 auto; }
+.arrow { align-self: center; color: var(--muted); flex: 0 0 auto; }
+@media (max-width: 800px) {
+  .pipeline { flex-wrap: wrap; }
+  .pipeline > .stage { flex-basis: calc(50% - 12px); }
+  .parallel-stages { flex-basis: 100%; order: 2; }
+  .arrow { display: none; }
+}
 .legend { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .sw { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 10px; border-radius: 2px; }
 .sw.c1 { background: var(--green); } .sw.c2 { background: var(--amber); } .sw.c3 { background: var(--red); }

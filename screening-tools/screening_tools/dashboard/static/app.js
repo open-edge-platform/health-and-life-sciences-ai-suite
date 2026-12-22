@@ -52,13 +52,39 @@ function pipeline(s) {
   box.replaceChildren();
   const q = (s.series.length ? s.series[s.series.length - 1].queues : {}) || {};
   const queueFor = { features: "buffer", auto_qc: "qc_queue", hit_scoring: "hit_queue", fusion: "fusion_queue" };
-  STAGES.forEach(([key, name], i) => {
-    if (i) box.append(el("div", "→", "arrow"));
+
+  const stage = (key, name) => {
     const st = el("div", null, "stage");
     st.append(el("div", name, "n"), el("div", s.devices[key] || "CPU", "d"), el("div", ms(s.latency[key]), "m"));
     st.append(el("div", `input queue: ${q[queueFor[key]] ?? "–"}`, "m"));
-    box.append(st);
-  });
+    return st;
+  };
+
+  const compactStage = (key, name) => {
+    const st = el("div", null, "stage compact-stage");
+    st.append(
+      el("span", name, "n"),
+      el("span", "|", "compact-divider"),
+      el("span", s.devices[key] || "CPU", "d"),
+      el("span", "|", "compact-divider"),
+      el("span", ms(s.latency[key]), "m"),
+      el("span", "|", "compact-divider"),
+      el("span", `input queue: ${q[queueFor[key]] ?? "–"}`, "m"),
+    );
+    return st;
+  };
+
+  box.append(stage("features", "Ingest + features"));
+
+  box.append(el("div", "\u21d2", "arrow fork"));
+
+  const parallel = el("div", null, "parallel-stages");
+  parallel.append(compactStage("auto_qc", "Auto-QC + drift"), compactStage("hit_scoring", "Hit scoring"));
+  box.append(parallel);
+
+  box.append(el("div", "\u21d2", "arrow join"));
+  box.append(stage("fusion", "Decision fusion"));
+
   $("backpressure").textContent = `Backpressure events (source waited on a full buffer): ${s.backpressure_events}`;
 }
 
