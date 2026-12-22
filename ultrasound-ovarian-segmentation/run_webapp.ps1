@@ -69,12 +69,12 @@ if (-not (Test-Path $uiIndex)) {
 $env:WEBAPP_PORT = "$Port"
 $url = "http://127.0.0.1:$Port"
 
-if (-not $NoBrowser) {
-    # The React UI polls readiness and retries, so opening before the server is
-    # fully up is harmless.
-    Start-Process $url | Out-Null
-}
+# The server opens the browser itself once it is actually listening. Opening it
+# here (before OpenVINO and the models finish loading) leaves the user on a
+# "can't reach this page" tab that never retries.
+$env:WEBAPP_OPEN_BROWSER = if ($NoBrowser) { "0" } else { "1" }
 
 Write-Host "[run_webapp] model=$UseCase  ->  $url"
 Write-Host "[run_webapp] $py -m webapp.server"
+Write-Host "[run_webapp] starting server (loading OpenVINO; can take up to a minute on first launch)..."
 & $py -m webapp.server

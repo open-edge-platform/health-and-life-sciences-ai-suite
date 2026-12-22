@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
-.PHONY: init-mdpnp build-mdpnp build-dds-bridge precheck-models run down download-rppg-assets
+.PHONY: init-mdpnp build-mdpnp build-dds-bridge precheck-models run down
 
 HTTP_PROXY := $(or $(HTTP_PROXY),$(http_proxy))
 HTTPS_PROXY := $(or $(HTTPS_PROXY),$(https_proxy))
@@ -22,6 +22,14 @@ export HOST_IP
 
 TAG ?= latest
 export TAG
+
+# Bedside device source: openice | sdc. Empty = use DEVICE_SOURCE from configs/device.env.
+DEVICE_SOURCE ?=
+export DEVICE_SOURCE
+
+# SDC only: extra simulated beds besides bed-01, e.g. monitor,monitor,multimodal.
+SDC_EXTRA_DEVICES ?=
+export SDC_EXTRA_DEVICES
 
 MODEL_STAGING_DIR ?= $(CURDIR)/models/downloads
 RPPG_SOURCE_MODEL := $(MODEL_STAGING_DIR)/rppg/mtts_can.hdf5
@@ -63,10 +71,5 @@ run: precheck-models
 
 down:
 	@echo "Tearing down the services..."
-	docker compose -f $(DOCKER_COMPOSE) down
-
-download-rppg-assets:
-	@echo "Downloading RPPG model and sample video assets..."
-	cd services/rppg-service && python3 scripts/download_assets.py
-	@echo "RPPG assets download complete."
+	docker compose --profile openice --profile sdc -f $(DOCKER_COMPOSE) down
 

@@ -6,6 +6,8 @@ This section lists the hardware, software, and network requirements for running 
 
 - Ubuntu 24.04 LTS (recommended and validated).
 - Other recent 64‑bit Linux distributions may work, but are not fully validated.
+- Windows 11 x64 (preview) with Docker Desktop and WSL 2. Follow the
+  [Windows guide](./windows.md) instead of the Linux installation commands.
 
 ## Hardware Requirements
 
@@ -27,11 +29,25 @@ This section lists the hardware, software, and network requirements for running 
     - Intel integrated GPU supported by Intel® Graphics Compute Runtime.
     - Intel NPU supported by the linux‑npu‑driver stack (see [Release Notes](../release-notes.md) for a known issue).
 
-  - The host must expose GPU and NPU devices to Docker:
+  - On native Linux, expose the devices selected for inference to Docker:
     - `/dev/dri` (GPU)
     - `/dev/accel/accel0` (NPU)
 
 ## Software Requirements
+
+### Windows 11
+
+- Enable hardware virtualization in the firmware and Virtual Machine Platform in Windows.
+- Install [Docker Desktop with the WSL 2 backend](https://docs.docker.com/desktop/features/wsl/),
+  WSL 2.1.5 or newer, and Docker Compose 2.24.4 or newer. Use Linux containers.
+- Use Windows PowerShell and Git for Windows. Install the Hugging Face CLI only
+  if you use it to download the ECG model. The services include their own runtimes.
+- For the default GPU path, install a compatible Intel graphics driver and verify
+  Docker GPU access using the [Windows device instructions](./windows.md#change-inference-devices).
+  Use explicit CPU flags if GPU access is unavailable. Windows NPU detection
+  does not imply NPU availability in Docker.
+
+### Native Linux
 
 - **Docker and Container Runtime:**
   - Docker Engine 24.x or newer.
@@ -72,8 +88,8 @@ The application bundles several AI workloads, each with its own model and inputs
   - **Target devices:** Intel CPU and GPU via OpenVINO.
 
 - **AI‑ECG Workload:**
-  - **Example Models:** OpenVINO IR models for ECG rhythm classification located under
-    `/models/ai-ecg`, for example: - `ecg_8960_ir10_fp16.xml` - `ecg_17920_ir10_fp16.xml`
+  - **Model:** HuBERT-ECG Small converted to `/models/ai-ecg/hubert_ecg_small_fp16.xml`.
+    The OpenECG rhythm classifier also runs on CPU.
   - **Input:** Preprocessed multi‑lead ECG time‑series segments of supported lengths (e.g.,
     8960 or 17920 samples).
   - **Output:** Rhythm classification labels (e.g., Normal sinus rhythm, Atrial Fibrillation,
@@ -83,18 +99,22 @@ The application bundles several AI workloads, each with its own model and inputs
 ## Network and Proxy
 
 - **Network Access:**
-  - Local network connectivity to access the UI (default: `http://<HOST_IP>:3000`).
+  - Linux exposes the UI at `http://<HOST_IP>:3000`. Windows publishes only
+    <http://localhost:3000> on the local machine.
   - Optional outbound internet access to download Docker base images and reference video assets
     (if not pre‑cached). Model files are expected to be staged manually.
 
 - **Proxy Support (optional):**
   - If your environment uses HTTP/HTTPS proxies, configure:
-    - `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` in the shell before running `make`.
+    - `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` in the shell before starting the application.
+    - Docker Desktop proxy settings for Windows registry pulls.
 
 ## Permissions
 
-- Ability to run Docker as a user in the `docker` group or with `sudo`.
-- Sufficient permissions to access device nodes for GPU and NPU (typically via membership in
+- Windows: permission to run Docker Desktop and read and write the project folders
+  `models`, `videos` and `metrics`. Administrator access may be needed for installation.
+- Linux: ability to run Docker as a user in the `docker` group or with `sudo`.
+- Linux: sufficient permissions to access device nodes for GPU and NPU (typically via membership in
   groups such as `video` or via explicit `devices` configuration in Docker Compose).
 
 ## Browser Requirements

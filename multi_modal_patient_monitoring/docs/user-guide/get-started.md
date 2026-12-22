@@ -1,8 +1,10 @@
 # Get Started
 
-This guide walks you through building and running the multi‑modal patient monitoring reference
-application, including the rPPG (remote photoplethysmography) service running on Intel CPU,
-GPU, or NPU.
+**Windows 11:** Follow [Run on Windows 11](./get-started/windows.md) for the
+Docker Desktop and PowerShell workflow. You do not need Make or a separate Ubuntu installation.
+
+The commands below are for **Linux**. Both platforms use the same source models
+and Linux container images.
 
 ## Prerequisites
 
@@ -159,6 +161,33 @@ make run REGISTRY=false
 The Makefile wraps the underlying `docker compose` commands and ensures that all dependent
 components (MDPnP, DDS bridge, AI services, and UI) are started with the correct configuration.
 
+### Run with the SDC bedside-device source
+
+The default `openice` source uses MDPnP simulators and the DDS bridge. To use the IEEE 11073
+SDC source instead, run:
+
+```bash
+make run DEVICE_SOURCE=sdc
+```
+
+For locally built images:
+
+```bash
+make run REGISTRY=false DEVICE_SOURCE=sdc
+```
+
+SDC mode starts the built-in bedside-device simulator, an SDC provider for each room, and the
+SDC bridge consumer. The Central station view displays all discovered rooms. `room-01` also
+publishes the live rPPG and AI-ECG results; additional rooms simulate bedside-monitor data.
+You can add rooms with **Add patient room** on the Central station page after pressing
+**Start**, or create them at startup with `SDC_EXTRA_DEVICES=room,room,room`.
+
+The provider and consumer must be able to discover each other on the LAN. Allow WS-Discovery
+multicast on UDP port `3702` and the SDC HTTP subscription traffic. If the host has multiple
+network interfaces, set `SDC_BIND_IP` in `configs/device.env` to the reachable interface
+address. To enable SDC TLS, set `SDC_SSL_DIR` to the certificate directory used by the SDC
+services.
+
 To stop and remove all containers when you are done:
 
 ```bash
@@ -208,5 +237,6 @@ the `metrics` directory on the host, and may also expose summarized metrics via 
 :hidden:
 
 get-started/system-requirements.md
+get-started/windows.md
 :::
 hide_directive-->

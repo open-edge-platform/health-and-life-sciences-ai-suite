@@ -33,7 +33,7 @@ It combines several representative AI workloads and services:
   as ECG, BP and CO2.
 - **Patient Monitoring Aggregator:** Central service that collects and aggregates vitals from
   all AI workloads.
-- **Metrics Collector:** Gathers hardware and system telemetry (CPU, GPU, NPU, power) from
+- **Metrics Collector (Linux only):** Gathers hardware and system telemetry (CPU, GPU, NPU, power) from
   the host.
 - **UI:** Web-based dashboard for visualizing waveforms, numeric vitals, and system status.
 
@@ -42,11 +42,14 @@ orchestrated, monitored, and visualized in a clinical-style scenario.
 
 ## Supporting Resources
 
-- [Get Started](./get-started.md) – Step-by-step instructions to build and run the application
-  using `make` and Docker.
+- [Run on Windows 11](./get-started/windows.md) – Set up Docker Desktop and WSL 2, stage models,
+  launch from PowerShell, verify inference and troubleshoot the Windows preview.
+- [Get Started on Linux](./get-started.md) – Build and run the application using `make` and Docker.
 - [System Requirements](./get-started/system-requirements.md) – Hardware, software, and network requirements, plus an overview of the AI models used by each workload.
 - [How It Works](./how-it-works.md) – High-level architecture, service responsibilities, and
   data/control flows.
+- [Inference and Platform Metrics](./inference-and-platform-metrics.md) – Per-model inference
+  latency and CPU, GPU, NPU, and memory bandwidth telemetry for platform sizing.
 - [Release Notes](./release-notes.md) – Version history and known issues.
 
 
@@ -57,6 +60,9 @@ orchestrated, monitored, and visualized in a clinical-style scenario.
 
 Get Started <get-started.md>
 How It Works <how-it-works.md>
+Simulate Patient Rooms <sdc-simulator-overview.md>
+Use SDC as Device Source <sdc-device-source.md>
+Inference and Platform Metrics <inference-and-platform-metrics.md>
 Release Notes <release-notes.md>
 
 :::

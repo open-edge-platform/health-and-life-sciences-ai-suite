@@ -47,11 +47,6 @@ videos/*.avi
 !services/dds-bridge/native/libs/linux/libnddsjava.so
 !services/dds-bridge/native/libs/linux/libnddssecurity.so
 
-# Allow specific model and video files for testing
-!services/rppg-service/models/group1-shard1of1.bin
-!services/rppg-service/models/*.xml
-!services/rppg-service/videos/sample.mp4
-
 # Keep directory structure
 !models/.gitkeep
 !videos/.gitkeep

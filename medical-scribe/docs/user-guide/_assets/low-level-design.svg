@@ -1,0 +1,308 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1294" viewBox="0 0 1600 1294" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <!-- Copyright (C) 2026 Intel Corporation. SPDX-License-Identifier: Apache-2.0 -->
+  <title>Medical Scribe low-level design: internal flows</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0068b5"/>
+    </marker>
+    <style>
+      .lane { font-size: 13px; font-weight: 700; fill: #334155; }
+      .ft { font-size: 19px; font-weight: 700; fill: #00285a; }
+      .fs { font-size: 12.5px; fill: #475569; }
+      .st { font-size: 13px; font-weight: 700; fill: #0f172a; }
+      .tx { font-size: 11.5px; fill: #334155; }
+      .mo { font-size: 11px; fill: #334155; font-family: Consolas, Menlo, monospace; }
+      .no { font-size: 11px; fill: #475569; font-style: italic; }
+      .n { font-size: 11px; font-weight: 700; fill: #fff; }
+    </style>
+  </defs>
+  <rect width="1600" height="1294" fill="#ffffff"/>
+
+  <text x="36" y="44" font-size="25" font-weight="700" fill="#00285a">Medical Scribe — Low-Level Design: what happens internally</text>
+  <text x="36" y="70" font-size="13" fill="#475569">Each band is one user action. Columns are where the step runs; numbers give the order. Every request enters through gateway (nginx :8080), which routes /api to scribe-aggregator.</text>
+
+  <!-- Lane headers -->
+  <rect x="200" y="88" width="250" height="34" rx="6" fill="#dae8fc" stroke="#6c8ebf"/>
+  <text x="325" y="110" class="lane" text-anchor="middle">Browser (ui)</text>
+  <rect x="470" y="88" width="420" height="34" rx="6" fill="#e8f5e9" stroke="#43a047"/>
+  <text x="680" y="110" class="lane" text-anchor="middle">scribe-aggregator (API + in-process SQLite store)</text>
+  <rect x="910" y="88" width="340" height="34" rx="6" fill="#fff7e0" stroke="#d6a400"/>
+  <text x="1080" y="110" class="lane" text-anchor="middle">audio-analyzer / ovms</text>
+  <rect x="1270" y="88" width="300" height="34" rx="6" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="1420" y="110" class="lane" text-anchor="middle">Stored on the host</text>
+
+  <!-- ===== Flow A: doctor voice profile ===== -->
+  <rect x="20" y="138" width="1560" height="252" rx="12" fill="#fafcff" stroke="#cbd5e1"/>
+  <text x="36" y="168" class="ft">A</text>
+  <text x="36" y="194" class="st">Doctor voice</text>
+  <text x="36" y="212" class="st">profile</text>
+  <text x="36" y="236" class="fs">Doctors dialog →</text>
+  <text x="36" y="252" class="fs">record about 10 s</text>
+  <text x="36" y="268" class="fs">(minimum 3 s)</text>
+
+  <rect x="200" y="150" width="250" height="118" rx="9" fill="#ffffff" stroke="#6c8ebf"/>
+  <circle cx="218" cy="170" r="10" fill="#0068b5"/><text x="218" y="174" class="n" text-anchor="middle">1</text>
+  <text x="236" y="175" class="st">Record sample</text>
+  <text x="214" y="198" class="tx">MediaRecorder: webm/opus</text>
+  <text x="214" y="218" class="mo">POST /api/doctors</text>
+  <text x="214" y="238" class="mo">POST /api/doctors/{id}/voice</text>
+  <text x="214" y="257" class="tx">multipart file</text>
+
+  <rect x="470" y="150" width="200" height="118" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="488" cy="170" r="10" fill="#0068b5"/><text x="488" y="174" class="n" text-anchor="middle">2</text>
+  <text x="506" y="175" class="st">enrol_voice()</text>
+  <text x="484" y="198" class="tx">check doctor exists</text>
+  <text x="484" y="218" class="tx">read upload (≤ 200 MB,</text>
+  <text x="484" y="236" class="tx">not empty)</text>
+  <text x="484" y="257" class="tx">forward bytes</text>
+
+  <rect x="910" y="150" width="340" height="118" rx="9" fill="#ffffff" stroke="#d6a400"/>
+  <circle cx="928" cy="170" r="10" fill="#0068b5"/><text x="928" y="174" class="n" text-anchor="middle">3</text>
+  <text x="946" y="175" class="st">audio-analyzer</text>
+  <text x="924" y="198" class="mo">POST /v1/audio/speaker-embedding</text>
+  <text x="924" y="218" class="tx">reject &lt; 1 s · convert to 16 kHz mono</text>
+  <text x="924" y="238" class="tx">pyannote, num_speakers=1 → 256-dim vector</text>
+  <text x="924" y="257" class="tx">delete the sample · 422 if no speech</text>
+
+  <rect x="690" y="290" width="200" height="88" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="708" cy="310" r="10" fill="#0068b5"/><text x="708" y="314" class="n" text-anchor="middle">4</text>
+  <text x="726" y="315" class="st">Save profile</text>
+  <text x="704" y="338" class="mo">PATCH doctor {embedding}</text>
+  <text x="704" y="358" class="tx">UI gets enrolled = true;</text>
+  <text x="704" y="374" class="tx">embedding is not returned</text>
+
+  <rect x="1270" y="150" width="300" height="228" rx="9" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="1286" y="175" class="st">doctors table</text>
+  <text x="1286" y="198" class="mo">data/encounter-store/encounters.db</text>
+  <text x="1286" y="222" class="tx">id · name · embedding (JSON) · created_at</text>
+  <text x="1286" y="252" class="tx">Only the voice embedding is kept;</text>
+  <text x="1286" y="270" class="tx">the audio sample is deleted after step 3.</text>
+  <text x="1286" y="300" class="no">The embedding is biometric data:</text>
+  <text x="1286" y="318" class="no">protect and back up this folder.</text>
+
+  <line x1="450" y1="209" x2="466" y2="209" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="670" y1="209" x2="906" y2="209" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <text x="700" y="200" class="tx">sample</text>
+  <polyline points="1080,268 1080,334 894,334" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <text x="940" y="326" class="tx">embedding</text>
+  <line x1="890" y1="350" x2="1266" y2="350" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#a)"/>
+
+  <!-- ===== Flow B: conversation upload ===== -->
+  <rect x="20" y="404" width="1560" height="306" rx="12" fill="#fafcff" stroke="#cbd5e1"/>
+  <text x="36" y="434" class="ft">B</text>
+  <text x="36" y="460" class="st">Conversation</text>
+  <text x="36" y="478" class="st">upload</text>
+  <text x="36" y="502" class="fs">Consultations page →</text>
+  <text x="36" y="518" class="fs">Upload recording</text>
+  <text x="36" y="542" class="fs">also the end of</text>
+  <text x="36" y="558" class="fs">flow C (live)</text>
+
+  <rect x="200" y="416" width="250" height="118" rx="9" fill="#ffffff" stroke="#6c8ebf"/>
+  <circle cx="218" cy="436" r="10" fill="#0068b5"/><text x="218" y="440" class="n" text-anchor="middle">1</text>
+  <text x="236" y="441" class="st">Upload file</text>
+  <text x="214" y="464" class="mo">POST /api/encounters/{id}/audio</text>
+  <text x="214" y="486" class="tx">wav, mp3, m4a, webm, ogg, flac…</text>
+  <text x="214" y="506" class="tx">gets 202 "processing" at once</text>
+
+  <rect x="470" y="416" width="200" height="118" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="488" cy="436" r="10" fill="#0068b5"/><text x="488" y="440" class="n" text-anchor="middle">2</text>
+  <text x="506" y="441" class="st">upload_audio()</text>
+  <text x="484" y="464" class="tx">check encounter exists</text>
+  <text x="484" y="484" class="tx">409 if already processing</text>
+  <text x="484" y="504" class="tx">start background task,</text>
+  <text x="484" y="520" class="tx">return 202</text>
+
+  <rect x="690" y="416" width="200" height="118" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="708" cy="436" r="10" fill="#0068b5"/><text x="708" y="440" class="n" text-anchor="middle">3</text>
+  <text x="726" y="441" class="st">Pipeline task</text>
+  <text x="704" y="464" class="tx">status = processing</text>
+  <text x="704" y="484" class="tx">load the consultation's</text>
+  <text x="704" y="500" class="tx">doctor embedding, if</text>
+  <text x="704" y="516" class="tx">the doctor is enrolled</text>
+
+  <rect x="910" y="416" width="340" height="218" rx="9" fill="#ffffff" stroke="#d6a400"/>
+  <circle cx="928" cy="436" r="10" fill="#0068b5"/><text x="928" y="440" class="n" text-anchor="middle">4</text>
+  <text x="946" y="441" class="st">audio-analyzer</text>
+  <text x="924" y="464" class="mo">POST /v1/audio/transcriptions</text>
+  <text x="924" y="482" class="mo">diarization_mode=file, num_speakers=2,</text>
+  <text x="924" y="498" class="mo">speaker_profiles=[Doctor embedding]</text>
+  <text x="924" y="522" class="tx">a. save the upload; cut into ~15 s chunks</text>
+  <text x="924" y="540" class="tx">b. Whisper transcribes each chunk</text>
+  <text x="924" y="558" class="tx">c. in parallel, pyannote diarizes the whole file</text>
+  <text x="924" y="576" class="tx">d. speaker closest to the profile (≥ 0.5)</text>
+  <text x="924" y="592" class="tx">    → speaker_label "Doctor"</text>
+  <text x="924" y="612" class="tx">e. segments: text, start, end, speaker</text>
+
+  <rect x="690" y="556" width="200" height="140" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="708" cy="576" r="10" fill="#0068b5"/><text x="708" y="580" class="n" text-anchor="middle">5</text>
+  <text x="726" y="581" class="st">Label and save</text>
+  <text x="704" y="604" class="tx">Doctor / Patient when the</text>
+  <text x="704" y="620" class="tx">doctor matched, else</text>
+  <text x="704" y="636" class="tx">Speaker 1, Speaker 2</text>
+  <text x="704" y="656" class="tx">merge same-speaker turns</text>
+  <text x="704" y="676" class="tx">status = transcribed</text>
+
+  <rect x="200" y="556" width="250" height="140" rx="9" fill="#ffffff" stroke="#6c8ebf"/>
+  <circle cx="218" cy="576" r="10" fill="#0068b5"/><text x="218" y="580" class="n" text-anchor="middle">6</text>
+  <text x="236" y="581" class="st">Poll and show</text>
+  <text x="214" y="604" class="mo">GET /api/encounters (every 3 s)</text>
+  <text x="214" y="626" class="tx">"Transcribing and identifying</text>
+  <text x="214" y="642" class="tx">speakers…" until transcribed</text>
+  <text x="214" y="664" class="tx">then the labelled transcript</text>
+  <text x="214" y="682" class="no">closing the browser does not stop it</text>
+
+  <rect x="1270" y="416" width="300" height="280" rx="9" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="1286" y="441" class="st">encounters table</text>
+  <text x="1286" y="464" class="mo">data/encounter-store/encounters.db</text>
+  <text x="1286" y="486" class="tx">status · transcript (JSON) · timings</text>
+  <text x="1286" y="504" class="tx">(audio length, speech-to-text time, RTF)</text>
+  <text x="1286" y="522" class="tx">a new transcript clears any old note</text>
+  <text x="1286" y="556" class="st">uploaded audio</text>
+  <text x="1286" y="578" class="mo">data/speech-to-text/&lt;session&gt;/</text>
+  <text x="1286" y="600" class="tx">audio-analyzer keeps the uploaded file;</text>
+  <text x="1286" y="618" class="tx">it is not deleted automatically</text>
+  <text x="1286" y="650" class="no">On failure: status = error with the</text>
+  <text x="1286" y="666" class="no">message shown on the consultation.</text>
+
+  <line x1="450" y1="475" x2="466" y2="475" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="670" y1="475" x2="686" y2="475" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="890" y1="475" x2="906" y2="475" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="910" y1="612" x2="894" y2="612" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <text x="896" y="650" class="tx" font-weight="600">segments</text>
+  <line x1="690" y1="626" x2="454" y2="626" stroke="#334155" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a)"/>
+  <text x="480" y="618" class="tx">transcript (poll)</text>
+  <line x1="890" y1="676" x2="1266" y2="676" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#a)"/>
+  <line x1="1250" y1="586" x2="1266" y2="586" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#a)"/>
+
+  <!-- ===== Flow C: live microphone ===== -->
+  <rect x="20" y="724" width="1560" height="318" rx="12" fill="#fafcff" stroke="#cbd5e1"/>
+  <text x="36" y="754" class="ft">C</text>
+  <text x="36" y="780" class="st">Live</text>
+  <text x="36" y="798" class="st">microphone</text>
+  <text x="36" y="822" class="fs">Consultations page →</text>
+  <text x="36" y="838" class="fs">Record</text>
+  <text x="36" y="862" class="fs">needs HTTPS or</text>
+  <text x="36" y="878" class="fs">localhost</text>
+
+  <rect x="200" y="736" width="250" height="140" rx="9" fill="#ffffff" stroke="#6c8ebf"/>
+  <circle cx="218" cy="756" r="10" fill="#0068b5"/><text x="218" y="760" class="n" text-anchor="middle">1</text>
+  <text x="236" y="761" class="st">Capture</text>
+  <text x="214" y="784" class="tx">getUserMedia (echo cancel,</text>
+  <text x="214" y="800" class="tx">noise suppression)</text>
+  <text x="214" y="820" class="tx">AudioWorklet → 16 kHz 16-bit</text>
+  <text x="214" y="836" class="tx">mono PCM, ~100 ms frames</text>
+  <text x="214" y="858" class="mo">WS /api/live/{id}</text>
+
+  <rect x="470" y="736" width="420" height="140" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="488" cy="756" r="10" fill="#0068b5"/><text x="488" y="760" class="n" text-anchor="middle">2</text>
+  <text x="506" y="761" class="st">live.handle() — WebSocket relay</text>
+  <text x="484" y="784" class="tx">status = recording; opens audio-analyzer /v1/realtime</text>
+  <text x="484" y="804" class="tx">each PCM frame: appended to an in-memory buffer (max 2 h)</text>
+  <text x="484" y="824" class="tx">and forwarded as input_audio_buffer.append (base64)</text>
+  <text x="484" y="844" class="tx">each finished utterance → {"type":"utterance","text"}</text>
+  <text x="484" y="864" class="no">live text has no speaker labels yet</text>
+
+  <rect x="910" y="736" width="340" height="140" rx="9" fill="#ffffff" stroke="#d6a400"/>
+  <circle cx="928" cy="756" r="10" fill="#0068b5"/><text x="928" y="760" class="n" text-anchor="middle">3</text>
+  <text x="946" y="761" class="st">audio-analyzer</text>
+  <text x="924" y="784" class="mo">WS /v1/realtime?intent=transcription</text>
+  <text x="924" y="808" class="tx">server-side voice-activity detection</text>
+  <text x="924" y="826" class="tx">ends each utterance; Whisper transcribes it</text>
+  <text x="924" y="848" class="mo">…transcription.completed</text>
+
+  <rect x="200" y="894" width="250" height="134" rx="9" fill="#ffffff" stroke="#6c8ebf"/>
+  <circle cx="218" cy="914" r="10" fill="#0068b5"/><text x="218" y="918" class="n" text-anchor="middle">4</text>
+  <text x="236" y="919" class="st">Stop</text>
+  <text x="214" y="942" class="mo">{"type":"stop"}</text>
+  <text x="214" y="964" class="tx">(a dropped connection</text>
+  <text x="214" y="980" class="tx">is treated the same way)</text>
+  <text x="214" y="1006" class="tx">UI then polls as in B6</text>
+
+  <rect x="470" y="894" width="420" height="134" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="488" cy="914" r="10" fill="#0068b5"/><text x="488" y="918" class="n" text-anchor="middle">5</text>
+  <text x="506" y="919" class="st">Hand over to the upload pipeline</text>
+  <text x="484" y="942" class="tx">close the realtime session</text>
+  <text x="484" y="962" class="tx">&lt; 1 s of audio → status back to new, "too short"</text>
+  <text x="484" y="982" class="tx">else wrap the buffer as recording.wav and start</text>
+  <text x="484" y="998" class="tx">flow B from step 3 → Doctor / Patient labels</text>
+  <text x="484" y="1018" class="mo">{"type":"processing"} → browser</text>
+
+  <rect x="1270" y="736" width="300" height="292" rx="9" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="1286" y="761" class="st">During recording</text>
+  <text x="1286" y="784" class="tx">PCM is kept only in aggregator memory;</text>
+  <text x="1286" y="802" class="tx">nothing is written until Stop.</text>
+  <text x="1286" y="836" class="st">After Stop</text>
+  <text x="1286" y="859" class="tx">recording.wav goes through flow B:</text>
+  <text x="1286" y="877" class="tx">same transcript, labels and storage</text>
+  <text x="1286" y="895" class="tx">(encounters table, data/speech-to-text/)</text>
+  <text x="1286" y="929" class="no">The live transcript is replaced by</text>
+  <text x="1286" y="945" class="no">the labelled one when processing ends.</text>
+
+  <line x1="450" y1="806" x2="466" y2="806" stroke="#0068b5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab)"/>
+  <line x1="890" y1="796" x2="906" y2="796" stroke="#0068b5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab)"/>
+  <line x1="910" y1="848" x2="894" y2="848" stroke="#0068b5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab)"/>
+  <line x1="470" y1="854" x2="454" y2="854" stroke="#0068b5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab)"/>
+  <line x1="325" y1="876" x2="325" y2="890" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="450" y1="954" x2="466" y2="954" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+
+  <!-- ===== Flow D: SOAP note ===== -->
+  <rect x="20" y="1056" width="1560" height="170" rx="12" fill="#fafcff" stroke="#cbd5e1"/>
+  <text x="36" y="1086" class="ft">D</text>
+  <text x="36" y="1112" class="st">SOAP note</text>
+  <text x="36" y="1136" class="fs">Generate note</text>
+  <text x="36" y="1152" class="fs">(separate click,</text>
+  <text x="36" y="1168" class="fs">after B or C)</text>
+
+  <rect x="200" y="1068" width="250" height="146" rx="9" fill="#ffffff" stroke="#6c8ebf"/>
+  <circle cx="218" cy="1088" r="10" fill="#0068b5"/><text x="218" y="1092" class="n" text-anchor="middle">1</text>
+  <text x="236" y="1093" class="st">Request note</text>
+  <text x="214" y="1116" class="mo">POST /api/encounters/{id}/note</text>
+  <text x="214" y="1140" class="tx">server-sent events: delta …</text>
+  <text x="214" y="1156" class="tx">then done or error</text>
+  <text x="214" y="1180" class="tx">note streams in; doctor can</text>
+  <text x="214" y="1196" class="tx">edit, copy, mark reviewed</text>
+
+  <rect x="470" y="1068" width="420" height="146" rx="9" fill="#ffffff" stroke="#43a047"/>
+  <circle cx="488" cy="1088" r="10" fill="#0068b5"/><text x="488" y="1092" class="n" text-anchor="middle">2</text>
+  <text x="506" y="1093" class="st">note.generate()</text>
+  <text x="484" y="1116" class="tx">409 if there is no transcript yet</text>
+  <text x="484" y="1136" class="tx">user message: transcript as "Doctor: …", "Patient: …" lines</text>
+  <text x="484" y="1156" class="tx">system message: prompts.soap from configs/model-config.yaml</text>
+  <text x="484" y="1176" class="tx">relay each token as a delta; strip a ```markdown fence</text>
+  <text x="484" y="1196" class="tx">measure time to first words, tokens/s, total time</text>
+
+  <rect x="910" y="1068" width="340" height="146" rx="9" fill="#ffffff" stroke="#d6a400"/>
+  <circle cx="928" cy="1088" r="10" fill="#0068b5"/><text x="928" y="1092" class="n" text-anchor="middle">3</text>
+  <text x="946" y="1093" class="st">ovms</text>
+  <text x="924" y="1116" class="mo">POST /v3/chat/completions (stream)</text>
+  <text x="924" y="1140" class="tx">Qwen3-4B int4 on the configured device</text>
+  <text x="924" y="1160" class="tx">thinking off, stop at &lt;/think&gt;</text>
+  <text x="924" y="1180" class="tx">temperature 0.7, top_p 0.9,</text>
+  <text x="924" y="1196" class="tx">max 2048 tokens</text>
+
+  <rect x="1270" y="1068" width="300" height="146" rx="9" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="1286" y="1093" class="st">encounters table</text>
+  <text x="1286" y="1116" class="tx">note · noted_at · reviewed = false</text>
+  <text x="1286" y="1136" class="tx">note timings added to the</text>
+  <text x="1286" y="1152" class="tx">consultation's timings</text>
+  <text x="1286" y="1180" class="no">Saved only when the whole note</text>
+  <text x="1286" y="1196" class="no">has streamed without error.</text>
+
+  <line x1="450" y1="1124" x2="466" y2="1124" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="890" y1="1124" x2="906" y2="1124" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="910" y1="1166" x2="894" y2="1166" stroke="#0068b5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab)"/>
+  <line x1="470" y1="1166" x2="454" y2="1166" stroke="#0068b5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab)"/>
+  <line x1="890" y1="1204" x2="1266" y2="1204" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#a)"/>
+
+  <!-- Legend -->
+  <line x1="36" y1="1256" x2="76" y2="1256" stroke="#334155" stroke-width="2" marker-end="url(#a)"/>
+  <text x="84" y="1260" class="tx">HTTP request / response</text>
+  <line x1="250" y1="1256" x2="290" y2="1256" stroke="#0068b5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab)"/>
+  <text x="298" y="1260" class="tx">streaming (WebSocket, server-sent events) or polling</text>
+  <line x1="620" y1="1256" x2="660" y2="1256" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#a)"/>
+  <text x="668" y="1260" class="tx">written to the host</text>
+  <text x="840" y="1260" class="tx">Models and devices: configs/model-config.yaml · all AI runs on this machine (CPU / GPU / NPU)</text>
+</svg>

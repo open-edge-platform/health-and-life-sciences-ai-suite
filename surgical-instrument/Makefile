@@ -39,6 +39,11 @@ THRESHOLD    ?= 0.5
 SERIAL       ?=
 # V4L2 webcam index
 DEVICE_INDEX ?= 0
+# capture resolution for camera sources (a file source keeps its own size)
+WIDTH        ?= 1280
+HEIGHT       ?= 720
+# windowed display size = frame size x DISPLAY_SCALE (ignored when FULLSCREEN=1)
+DISPLAY_SCALE ?= 1.0
 
 # LOWLATENCY=1 flips the whole low-latency profile in one switch (software trigger +
 # fullscreen direct-scanout + latency CSV). Individual knobs below still override it,
@@ -145,6 +150,7 @@ up: _xhost ## Start stack for all variations (SOURCE=file|camera|webcam, REGISTR
 	DOCKER_REGISTRY=$(REGISTRY_URL) TAG=$(TAG) \
 	SOURCE="$$SRC" SOURCE_ARG="$$ARG" CAMERA_TRIGGER="$$CAMERA_TRIGGER" \
 	FULLSCREEN="$(FULLSCREEN)" LATENCY_TRACE="$(LATENCY_TRACE)" \
+	WIDTH="$(WIDTH)" HEIGHT="$(HEIGHT)" DISPLAY_SCALE="$(DISPLAY_SCALE)" \
 	VSYNC_DIVISOR="$(VSYNC_DIVISOR)" EXPOSURE_US="$(EXPOSURE_US)" \
 	MODELS_DIR="$(MODELS_DIR)" VIDEOS_DIR="$(VIDEOS_DIR)" \
 	CPU_CAPTURE="$(CPU_CAPTURE)" CPU_INFERENCE="$(CPU_INFERENCE)" \
@@ -240,9 +246,9 @@ $(BACKEND_VENV)/bin/python:
 
 .PHONY: backend-venv
 backend-venv: $(BACKEND_VENV)/bin/python ## Create .venv-backend with torch+xpu, Ultralytics, OpenVINO
-	@echo '[backend-venv] installing torch+xpu (2.7.1) from pytorch xpu index'
+	@echo '[backend-venv] installing torch+xpu (2.12.1) from pytorch xpu index'
 	@$(PIP) install --index-url https://download.pytorch.org/whl/xpu \
-	  torch==2.7.1 torchvision==0.22.1
+	  torch==2.12.1 torchvision==0.27.1
 	@echo '[backend-venv] installing backend/requirements.txt'
 	@$(PIP) install -r backend/requirements.txt
 	@echo '[backend-venv] verifying torch.xpu is available (non-fatal)'

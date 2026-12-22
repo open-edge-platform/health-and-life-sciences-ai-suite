@@ -34,6 +34,12 @@ WORKDIR /app
 COPY src/requirements.txt .
 RUN pip install --no-cache-dir --default-timeout=300 --retries=5 -r requirements.txt
 
+# Per-model inference latency library from performance-tools (pip needs git for a git+https source).
+ARG INFERENCE_METRICS_SOURCE=git+https://github.com/intel-retail/performance-tools.git@main#subdirectory=inference-metrics
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir "${INFERENCE_METRICS_SOURCE}"
+
 # Copy proto files and generate Python code (relative to build context)
 COPY proto/ ./proto/
 RUN cd proto && \

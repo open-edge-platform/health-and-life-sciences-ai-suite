@@ -1,15 +1,28 @@
 import React, { useState, useEffect, useRef, JSX } from 'react';
 import { useAppDispatch, useAppSelector } from '../../redux/hooks';
-import { startProcessing, stopProcessing } from '../../redux/slices/appSlice';
+import { startProcessing, stopProcessing, setView, setDeviceSource } from '../../redux/slices/appSlice';
 // ADD THIS IMPORT:
 import { startAllWorkloads, stopAllWorkloads } from '../../redux/slices/servicesSlice';
 import { api } from '../../services/api';
 import InfoModal from '../InfoModal/InfoModal';
 import '../../assets/css/TopPanel.css';
+import '../../assets/css/CentralStation.css';
+
+// Where the bedside-device vitals come from (aggregator /health device_source).
+const DEVICE_SOURCES: Record<string, { label: string; detail: string }> = {
+  openice: {
+    label: 'OpenICE',
+    detail: 'Bedside-device vitals come from OpenICE (MD PnP) simulated devices over DDS.',
+  },
+  sdc: {
+    label: 'IEEE 11073 SDC',
+    detail: 'Bedside-device vitals come from the built-in SDC device simulator, one SDC provider per patient room.',
+  },
+};
 
 const TopPanel = () => {
   const dispatch = useAppDispatch();
-  const { isProcessing } = useAppSelector((state) => state.app);
+  const { isProcessing, view, deviceSource } = useAppSelector((state) => state.app);
   const [notification, setNotification] = useState<string>('');
   const [isBackendReady, setIsBackendReady] = useState(true);
   const [isStarting, setIsStarting] = useState(false);
@@ -97,8 +110,9 @@ const TopPanel = () => {
   useEffect(() => {
     const checkBackend = async () => {
       try {
-        const isReady = await api.pingBackend();
-        setIsBackendReady(isReady);
+        const health = await api.getBackendHealth();
+        setIsBackendReady(health.ready);
+        if (health.ready) dispatch(setDeviceSource(health.deviceSource));
       } catch {
         setIsBackendReady(false);
       }
@@ -107,7 +121,7 @@ const TopPanel = () => {
     checkBackend();
     const interval = setInterval(checkBackend, 10000);
     return () => clearInterval(interval);
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     return () => {
@@ -116,6 +130,9 @@ const TopPanel = () => {
       }
     };
   }, []);
+
+  // The central station needs per-room data, which only the SDC device source provides.
+  const hasCentralStation = deviceSource === 'sdc';
 
   return (
     <>
@@ -145,6 +162,27 @@ const TopPanel = () => {
             {isStopping ? '⏳ Stopping...' : '⏹ Stop'}
           </button>
         </div>
+
+        {hasCentralStation && (
+          <div className="view-toggle">
+            <button
+              className={view === 'workloads' ? 'active' : ''}
+              onClick={() => dispatch(setView('workloads'))}
+              title="Single-patient view of the primary room"
+            >
+              Room-01 detail
+            </button>
+            <button className={view === 'central' ? 'active' : ''} onClick={() => dispatch(setView('central'))}>
+              Central station
+            </button>
+          </div>
+        )}
+
+        {deviceSource && (
+          <span className="device-source" title={DEVICE_SOURCES[deviceSource]?.detail}>
+            Device source: <b>{DEVICE_SOURCES[deviceSource]?.label ?? deviceSource}</b>
+          </span>
+        )}
 
         <div className="notification-center">
           {notification && (

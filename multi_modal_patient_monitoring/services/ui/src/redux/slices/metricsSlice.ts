@@ -1,4 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import type { InferenceStats } from '../../services/api';
 
 interface MetricsState {
   platform: {
@@ -10,14 +11,12 @@ interface MetricsState {
     OS?: string;           // Was: os
   } | null;
   
-  // ADD THIS:
+  // Collector /device-config: env key (e.g. RPPG_DEVICE) -> configured device and resolved hardware name.
+  // "workloads" is the format of older collectors.
   workloadDevices: {
-    workloads: {
-      rppg?: { env_key: string; configured_device: string; resolved_detail: string };
-      ai_ecg?: { env_key: string; configured_device: string; resolved_detail: string };
-      mdpnp?: { env_key: string; configured_device: string; resolved_detail: string };
-      pose_3d?: { env_key: string; configured_device: string; resolved_detail: string };
-    };
+    devices?: Record<string, string>;
+    resolved?: Record<string, string>;
+    workloads?: Record<string, { env_key: string; configured_device: string; resolved_detail: string } | undefined>;
   } | null;
   resources: {
     cpu_utilization: Array<[string, number]>;
@@ -25,6 +24,9 @@ interface MetricsState {
     memory: Array<[string, number, number, number, number]>;
     power: Array<[string, ...number[]]>;
     npu_utilization: Array<[string, number]>;
+    // Undefined until /metrics reports it; stays undefined on collectors without memory bandwidth.
+    mem_bandwidth?: Array<[string, number, number]>;
+    inference: InferenceStats[];
   };
   lastUpdated: number | null;
 }
@@ -38,6 +40,7 @@ const initialState: MetricsState = {
     memory: [],
     power: [],
     npu_utilization: [],
+    inference: [],
   },
   lastUpdated: null,
 };

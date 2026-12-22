@@ -24,7 +24,9 @@ The solution is intended to:
 
 - Showcase multi-model AI capabilities of Intel Core Ultra (Meteor Lake)
 - Run on Ubuntu 24.04 with containerized workloads
-- Be startable with two commands from a clean clone (`make setup` then `make run`)
+- Be startable with `make setup` then `make run`, once the models are staged
+  manually (see [Manual Model Staging](#manual-model-staging); `make setup`
+  does not download models)
 
 ## Manual Model Staging
 

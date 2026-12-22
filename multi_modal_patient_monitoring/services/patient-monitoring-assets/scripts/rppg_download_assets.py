@@ -6,11 +6,6 @@ This script:
 2. Converts it to OpenVINO IR (XML+BIN) for Intel iGPU inference
 3. Downloads the sample video into /videos/rppg/sample.mp4
 
-Usage:
-    python scripts/rppg_download_assets.py
-
-    python scripts/rppg_download_assets.py --model-only
-    python scripts/rppg_download_assets.py --video-only
 """
 
 import urllib.request
@@ -20,7 +15,6 @@ from pathlib import Path
 import shutil
 from tqdm import tqdm
 import logging
-import argparse
 from urllib.error import URLError
 
 import yaml
@@ -302,28 +296,16 @@ def download_video() -> None:
 
 def main():
     """Main entry point."""
-    parser = argparse.ArgumentParser(description="Download RPPG service assets")
-    parser.add_argument("--model-only", action="store_true", help="Download only the model")
-    parser.add_argument("--video-only", action="store_true", help="Download only the video")
-
-    args = parser.parse_args()
-
     logger.info("=" * 70)
     logger.info("RPPG Service Asset Downloader")
     logger.info("=" * 70)
     logger.info("")
 
     try:
-        if args.model_only:
-            stage_model()
-            convert_model_to_openvino()
-        elif args.video_only:
-            download_video()
-        else:
-            stage_model()
-            convert_model_to_openvino()
-            logger.info("")
-            download_video()
+        stage_model()
+        convert_model_to_openvino()
+        logger.info("")
+        download_video()
 
         logger.info("")
         logger.info("=" * 70)

@@ -1,0 +1,45 @@
+x-backend: &backend
+  network_mode: service:patient-monitoring-aggregator
+
+services:
+  patient-monitoring-aggregator:
+    network_mode: !reset null
+
+  metrics-collector:
+    profiles: [linux-metrics]
+
+  mdpnp: *backend
+
+  dds-bridge:
+    <<: *backend
+    environment:
+      MDPNP_DEVICE: CPU
+
+  sdc-gateway: *backend
+  sdc-bridge: *backend
+
+  ai-ecg:
+    <<: *backend
+    devices: !reset []
+    group_add: !reset []
+
+  3dpose-estimation:
+    <<: *backend
+    devices: !reset []
+    group_add: !reset []
+
+  rppg:
+    <<: *backend
+    devices: !reset []
+    group_add: !reset []
+    environment:
+      RPPG_FALLBACK_DEVICE: ''
+
+  ui:
+    environment:
+      NGINX_ENVSUBST_FILTER: '^(POSE_3D_DEVICE|RPPG_DEVICE|ECG_DEVICE|MDPNP_DEVICE)$$'
+    extra_hosts: !reset []
+    ports: !override
+      - '127.0.0.1:3000:3000'
+    volumes:
+      - ./services/ui/nginx.windows.conf:/etc/nginx/templates/default.conf.template:ro

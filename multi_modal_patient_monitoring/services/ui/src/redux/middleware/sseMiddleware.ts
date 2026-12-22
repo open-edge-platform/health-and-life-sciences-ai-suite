@@ -1,6 +1,29 @@
 import type { Middleware } from '@reduxjs/toolkit';
 import { addEvent } from '../slices/eventsSlice';
 import { updateWorkloadData, setAggregatorStatus } from '../slices/servicesSlice';
+import { bedVital } from '../slices/bedsSlice';
+import type { BedNumerics, BedWaveKind } from '../slices/bedsSlice';
+
+// Device-source metric names (OpenICE / SDC bridge) -> central-station fields.
+const BED_NUMERICS: Record<string, keyof BedNumerics> = {
+  MDC_ECG_HEART_RATE: 'HR',
+  MDC_TTHOR_RESP_RATE: 'RR',
+  MDC_PULS_OXIM_SAT_O2: 'SpO2',
+  MDC_TEMP_BODY: 'TEMP',
+  MDC_AWAY_CO2_ET: 'CO2_ET',
+  MDC_PRESS_BLD_ART_ABP_SYS: 'BP_SYS',
+  MDC_PRESS_BLD_ART_ABP_DIA: 'BP_DIA',
+  MDC_PRESS_BLD_ART_ABP_MEAN: 'BP_MAP',
+  // rPPG averages of an AI room (sent every few seconds).
+  HEART_RATE_AVG: 'RPPG_HR',
+  RESP_RATE_AVG: 'RPPG_RR',
+};
+const BED_WAVES: Record<string, BedWaveKind> = {
+  MDC_ECG_LEAD_II: 'ECG',
+  MDC_PULS_OXIM_PLETH: 'PLETH',
+  MDC_AWAY_CO2: 'CO2',
+  MDC_PRESS_BLD: 'BP',
+};
 
 export const sseMiddleware: Middleware = (store) => {
   let eventSource: EventSource | null = null;
@@ -73,6 +96,11 @@ export const sseMiddleware: Middleware = (store) => {
           } else if (workloadType === 'ai-ecg') {
             // AI-ECG sends: inference object + waveform
             parsedData.prediction = payload.inference ?? 'Unknown';
+            parsedData.analysis = payload.openecg ?? null;
+            parsedData.lead = payload.openecg?.display_lead ?? null;
+            parsedData.PR = payload.openecg?.intervals_ms?.pr ?? null;
+            parsedData.QRS = payload.openecg?.intervals_ms?.qrs_duration ?? null;
+            parsedData.QT = payload.openecg?.intervals_ms?.qt ?? null;
             parsedData.filename = payload.file ?? 'Unknown';
 
             // Waveform
@@ -160,6 +188,30 @@ export const sseMiddleware: Middleware = (store) => {
           const isProcessing = state.app?.isProcessing;
           if (!isProcessing) {
             return;
+          }
+
+          // SDC device source: every bed feeds the central station; only the primary
+          // bed also feeds the single-patient cards below.
+          if ((workloadType === 'mdpnp' || workloadType === 'rppg') && rawData.bed_id) {
+            const metric = payload.metric;
+            // Arrival time, not the server's timestamp: the tile's stale check uses the browser clock.
+            const receivedAt = Date.now();
+            if (eventType === 'numeric' && metric in BED_NUMERICS) {
+              store.dispatch(bedVital({
+                bedId: rawData.bed_id,
+                numerics: { [BED_NUMERICS[metric]]: payload.value },
+                ts: receivedAt,
+              }));
+            } else if (eventType === 'waveform' && metric in BED_WAVES && Array.isArray(payload.waveform)) {
+              store.dispatch(bedVital({
+                bedId: rawData.bed_id,
+                wave: { kind: BED_WAVES[metric], samples: payload.waveform },
+                ts: receivedAt,
+              }));
+            }
+            if (!rawData.primary) {
+              return;
+            }
           }
 
           // Dispatch to Redux

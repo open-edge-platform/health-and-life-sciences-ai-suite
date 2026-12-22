@@ -45,18 +45,26 @@ export async function safeApiCall<T>(apiCall: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function pingBackend(): Promise<boolean> {
+/** Health of the aggregator, plus the bedside-device source it runs with (absent on older aggregators). */
+export async function getBackendHealth(): Promise<{ ready: boolean; deviceSource: string | null }> {
   try {
     const res = await withTimeout(
       fetch(`${BASE_URL}/health`, { cache: 'no-store' }),
       HEALTH_TIMEOUT_MS
     );
-    if (!res.ok) return false;
+    if (!res.ok) return { ready: false, deviceSource: null };
     const data = await res.json();
-    return data.status === 'healthy' || data.status === 'ok';
+    return {
+      ready: data.status === 'healthy' || data.status === 'ok',
+      deviceSource: data.device_source ?? null,
+    };
   } catch {
-    return false;
+    return { ready: false, deviceSource: null };
   }
+}
+
+export async function pingBackend(): Promise<boolean> {
+  return (await getBackendHealth()).ready;
 }
 
 export async function getStreamingStatus(): Promise<StreamingStatus> {
@@ -131,7 +139,7 @@ export async function getPlatformInfo(): Promise<{
 }
 
 /**
- * Get system resource metrics (CPU, GPU, memory, power)
+ * Get system resource metrics (CPU, GPU, memory, power, memory bandwidth, per-model inference latency)
  */
 export async function getResourceMetrics(): Promise<{
   cpu_utilization: Array<[string, number]>;
@@ -139,6 +147,9 @@ export async function getResourceMetrics(): Promise<{
   memory: Array<[string, number, number, number, number]>;
   power: Array<[string, ...number[]]>;
   npu_utilization: Array<[string, number]>;
+  // Absent on metrics-collector images older than the mem_bandwidth / inference additions.
+  mem_bandwidth?: Array<[string, number, number]>;
+  inference?: InferenceStats[];
 }> {
   // console.log('[API] Fetching metrics from:', `${BASE_URL}/metrics`);
 
@@ -169,12 +180,9 @@ export async function getResourceMetrics(): Promise<{
 }
 
 export async function getWorkloadDevices(): Promise<{
-  workloads: {
-    rppg?: { env_key: string; configured_device: string; resolved_detail: string };
-    ai_ecg?: { env_key: string; configured_device: string; resolved_detail: string };
-    mdpnp?: { env_key: string; configured_device: string; resolved_detail: string };
-    pose_3d?: { env_key: string; configured_device: string; resolved_detail: string };
-  };
+  devices?: Record<string, string>;
+  resolved?: Record<string, string>;
+  workloads?: Record<string, { env_key: string; configured_device: string; resolved_detail: string } | undefined>;
 }> {
   const response = await fetch(`${BASE_URL}/workload-devices`);
   
@@ -185,6 +193,24 @@ export async function getWorkloadDevices(): Promise<{
   return response.json();
 }
 
+/** One model's rolling inference latency, as published by the metrics-collector in /metrics. */
+export type InferenceStats = {
+  status: 'active' | 'idle' | 'unavailable';
+  workload: string;
+  model: string;
+  device?: string;
+  batch_size?: number;
+  count?: number;
+  last?: number;
+  avg?: number;
+  p50?: number;
+  p95?: number;
+  p99?: number;
+  throughput_per_s?: number;
+  per_frame_p95?: number;
+  samples?: Array<[string, number]>;
+};
+
 
 export function getEventsUrl(workloads: WorkloadType[]): string {
   const params = workloads.map(w => `workload=${w}`).join('&');
@@ -194,8 +220,67 @@ export function getEventsUrl(workloads: WorkloadType[]): string {
   // Override with VITE_API_BASE_URL to call the aggregator directly.
 }
 
+export type DeviceKind = 'monitor' | 'multimodal';
+export type BedInfo = {
+  bed_id: string;
+  epr: string;
+  location: string;
+  primary: boolean;
+  type: DeviceKind;
+  ai: boolean;
+  ai_rhythm?: string | null;
+  video_url: string | null;
+  connected: boolean;
+};
+
+async function jsonOrThrow<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {
+      // keep statusText
+    }
+    throw new Error(`${res.status}: ${detail}`);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+/** Beds (SDC providers) the sdc-bridge is subscribed to. Fails when the device source is not SDC. */
+export async function getBeds(): Promise<{ enabled: boolean; beds: BedInfo[] }> {
+  return jsonOrThrow(await fetch(`${BASE_URL}/beds`, { cache: 'no-store' }));
+}
+
+export async function addRoom(): Promise<{ bed_id: string }> {
+  return jsonOrThrow(await fetch(`${BASE_URL}/devices`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'room' }),
+  }));
+}
+
+export async function removeDevice(bedId: string): Promise<void> {
+  return jsonOrThrow(await fetch(`${BASE_URL}/devices/${encodeURIComponent(bedId)}`, { method: 'DELETE' }));
+}
+
+/**
+ * The gateway publishes camera URLs as seen from the host (e.g. http://<host>:8085/video_feed).
+ * The pose MJPEG stream is served to the browser through nginx at /pose-stream/, so rewrite it.
+ */
+export function toBrowserVideoUrl(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.port === '8085') return `/pose-stream${u.pathname}${u.search}`;
+    return u.protocol === 'http:' || u.protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 export const api = {
   pingBackend,
+  getBackendHealth,
   getStreamingStatus,
   start: startWorkloads,
   stop: stopWorkloads,
@@ -203,6 +288,9 @@ export const api = {
   getResourceMetrics,
   getWorkloadDevices,  
   getEventsUrl,
+  getBeds,
+  addRoom,
+  removeDevice,
 };
 
 export default api;

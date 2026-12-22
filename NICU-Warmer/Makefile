@@ -9,7 +9,7 @@ export TAG
 RPPG_CONVERTER_IMAGE ?= nicu-rppg-converter:local
 
 setup:
-	@echo "Downloading models + video (first-time setup)..."
+	@echo "Checking staged models + video (models are not downloaded; see README 'Manual Model Staging')..."
 	python3 scripts/download_models.py --config configs/model-config.yaml --output .
 	@echo ""
 	@if ls models_rppg/*.hdf5 >/dev/null 2>&1 && { [ ! -f models_rppg/mtts_can.xml ] || [ ! -f models_rppg/mtts_can.bin ]; }; then \

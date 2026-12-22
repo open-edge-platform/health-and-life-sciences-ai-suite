@@ -2,6 +2,9 @@ import React from 'react';
 import fullscreenIcon from '../../assets/images/fullScreenIcon.svg';
 import minimizeIcon from '../../assets/images/minimize.svg';
 import Pose3DVisualizer from './Pose3DVisualizer';
+import { useAppSelector } from '../../redux/hooks';
+import { workloadDisplayName, workloadDisplayDescription } from '../../constants';
+import ECGLeadReview from './ECGLeadReview';
 import '../../assets/css/WorkloadCard.css';
 
 interface WorkloadConfig {
@@ -48,6 +51,7 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
   frameData,
   people,
 }) => {
+  const deviceSource = useAppSelector((state) => state.app.deviceSource);
   // Pose MJPEG stream URL: defaults to the nginx reverse-proxy path so the
   // browser stays on port 3000. Override with VITE_POSE_STREAM_URL (absolute)
   // for deployments that need to hit the 3D-pose service directly.
@@ -61,6 +65,9 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
     stopped: '#6c757d',
     error: '#dc3545',
   };
+
+  const [heldRecord, setHeldRecord] = React.useState<typeof latestVitals | null>(null);
+  const ecgRecord = isExpanded && heldRecord ? heldRecord : latestVitals;
 
   const formatValue = (key: string, value: any) => {
     if (value === undefined || value === null) return '--';
@@ -94,6 +101,9 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
       BP_DIA: 'mmHg',
       BP_SYS: 'mmHg',
       prediction: '',
+      PR: 'ms',
+      QRS: 'ms',
+      QT: 'ms',
       joints: '',
       confidence: '%',
       activity: '',
@@ -182,8 +192,10 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
       {/* Header */}
       <div className="workload-card-header">
         <div className="workload-info">
-          <h3 className="workload-name">{config.name}</h3>
-          <p className="workload-description">{config.description}</p>
+          <h3 className="workload-name">{workloadDisplayName(config.id, config.name, deviceSource)}</h3>
+          <p className="workload-description">
+            {workloadDisplayDescription(config.id, config.description, deviceSource)}
+          </p>
         </div>
         <img
           src={isExpanded ? minimizeIcon : fullscreenIcon}
@@ -323,6 +335,10 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
             </div>
           )}
         </div>
+      ) : config.id === 'ai-ecg' ? (
+        Object.keys(ecgRecord.analysis?.by_lead ?? {}).length ? <ECGLeadReview analysis={ecgRecord.analysis} filename={ecgRecord.filename}
+          expanded={isExpanded} held={Boolean(heldRecord)}
+          onHold={() => setHeldRecord(ecgRecord)} onResume={() => setHeldRecord(null)} /> : <div className="no-vitals">Waiting for data...</div>
       ) : (
         <>
           {/* ✅ For other workloads: Show vitals */}
@@ -355,7 +371,7 @@ const WorkloadCard: React.FC<WorkloadCardProps> = ({
                 {config.id === 'rppg'
                   ? `Respiratory Waveform (${waveform.length} samples @ 30Hz)`
                   : config.id === 'ai-ecg'
-                  ? `ECG Waveform (${waveform.length} samples @ 360Hz)`
+                  ? `ECG Waveform (${waveform.length} samples)`
                   : 'Waveform'}
               </h4>
               <canvas

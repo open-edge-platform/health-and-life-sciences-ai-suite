@@ -49,7 +49,7 @@
    - Verify `/dev/dri` exists and your user is in the `render` group
      (`id -nG | tr ' ' '\n' | grep -E '^render$'`). Log out and back in after
      `make setup-prerequisites` if you were just added.
-   - `torch` must be a `+xpu` build (e.g. `torch==2.7.1+xpu`) from the
+   - `torch` must be a `+xpu` build (e.g. `torch==2.12.1+xpu`) from the
      `https://download.pytorch.org/whl/xpu` index. Stock CPU or CUDA wheels
      do not expose `torch.xpu`. Recreate the venv with
      `rm -rf .venv-backend && make backend-venv`.
@@ -72,12 +72,17 @@
 
 12. Reset the trained-model cache
     - The bootstrap step is cache-first. To rebuild from scratch after a
-      dataset or config change:
+      dataset or config change, remove the whole `models/` directory (the
+      exported IR, the `.trained_ok` marker, and the training run under
+      `models/yolo11n_xpu/`), then bootstrap again:
       ```bash
-      rm -rf models/yolo11n_polyp/best_openvino_model \
-             models/yolo11n_polyp/.trained_ok
+      rm -rf models/
       make backend-bootstrap
       ```
+    - Use the same reset when `make backend-bootstrap` fails with
+      `Permission denied: '.../models/yolo11n_xpu'`. Running `make up` before
+      a model exists lets Docker create `models/` owned by root, and the
+      bootstrap then cannot write into it.
 
 13. Missing demo video for `SOURCE=file`
     - Place any endoscopic video at `videos/polyp_test.mp4`, or generate one
