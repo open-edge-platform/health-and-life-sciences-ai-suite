@@ -11,7 +11,10 @@ const STAGES = [
   ["fusion", "Decision fusion"],
 ];
 const FLAG_NOTE = "high hit score but QC failure, possible false positive";
-const COLORS = { blue: "#0068b5", green: "#2e8540", amber: "#c77700", red: "#c0392b", grey: "#b8c2cc", ink: "#1d2733", muted: "#5d6b7a", line: "#dde3ea" };
+const theme = getComputedStyle(document.documentElement);
+const COLORS = Object.fromEntries(["blue", "green", "amber", "red", "ink", "muted", "line"].map(
+  (name) => [name, theme.getPropertyValue(`--${name}`).trim()],
+));
 
 const $ = (id) => document.getElementById(id);
 let refreshMs = 1000;
@@ -55,35 +58,24 @@ function pipeline(s) {
 
   const stage = (key, name) => {
     const st = el("div", null, "stage");
-    st.append(el("div", name, "n"), el("div", s.devices[key] || "CPU", "d"), el("div", ms(s.latency[key]), "m"));
-    st.append(el("div", `input queue: ${q[queueFor[key]] ?? "–"}`, "m"));
+    const heading = el("div", null, "stage-heading");
+    heading.append(el("span", name), el("span", s.devices[key] || "CPU", "device"));
+    const metrics = el("div", null, "note");
+    metrics.append(el("span", ms(s.latency[key])), el("span", `input queue: ${q[queueFor[key]] ?? "–"}`));
+    st.append(heading, metrics);
     return st;
   };
 
-  const compactStage = (key, name) => {
-    const st = el("div", null, "stage compact-stage");
-    st.append(
-      el("span", name, "n"),
-      el("span", "|", "compact-divider"),
-      el("span", s.devices[key] || "CPU", "d"),
-      el("span", "|", "compact-divider"),
-      el("span", ms(s.latency[key]), "m"),
-      el("span", "|", "compact-divider"),
-      el("span", `input queue: ${q[queueFor[key]] ?? "–"}`, "m"),
-    );
-    return st;
-  };
-
-  box.append(stage("features", "Ingest + features"));
+  box.append(stage(...STAGES[0]));
 
   box.append(el("div", "\u21d2", "arrow fork"));
 
   const parallel = el("div", null, "parallel-stages");
-  parallel.append(compactStage("auto_qc", "Auto-QC + drift"), compactStage("hit_scoring", "Hit scoring"));
+  parallel.append(stage(...STAGES[1]), stage(...STAGES[2]));
   box.append(parallel);
 
   box.append(el("div", "\u21d2", "arrow join"));
-  box.append(stage("fusion", "Decision fusion"));
+  box.append(stage(...STAGES[3]));
 
   $("backpressure").textContent = `Backpressure events (source waited on a full buffer): ${s.backpressure_events}`;
 }
@@ -119,7 +111,7 @@ function events(s) {
 function frame(canvas) {
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.font = "11px Segoe UI, sans-serif";
+  ctx.font = `12px ${theme.getPropertyValue("--font-text")}`;
   return ctx;
 }
 
@@ -200,13 +192,16 @@ function heatmap(s) {
       let color = "#eef1f4";
       if (w) {
         const a = Math.max(0.08, Math.min(1, w.hit_score));
-        color = `rgba(0,104,181,${a.toFixed(2)})`;
+        color = COLORS.blue;
+        ctx.globalAlpha = a;
         if (w.qc_status === "fail" && w.disposition === "non_hit") color = COLORS.red;
         if (w.disposition === "candidate") color = COLORS.green;
         if (w.disposition === "candidate_qc_flagged") color = COLORS.amber;
+        if (color !== COLORS.blue) ctx.globalAlpha = 1;
       }
       ctx.fillStyle = color;
       ctx.fillRect(L + c * cw + 1, T + r * ch + 1, cw - 2, ch - 2);
+      ctx.globalAlpha = 1;
     }
   }
 }
@@ -280,7 +275,11 @@ function render(s) {
   status.textContent = s.status;
   status.className = `pill ${s.status}`;
   const done = s.status === "completed" || s.status === "failed";
-  $("download").classList.toggle("disabled", !done);
+  const download = $("download");
+  download.classList.toggle("disabled", !done);
+  download.setAttribute("aria-disabled", String(!done));
+  if (done) download.href = "/api/summary";
+  else download.removeAttribute("href");
   $("stop").disabled = done;
   kpis(s); pipeline(s); hits(s); events(s); trend(s); heatmap(s); throughput(s); util(s); plates(s); evaluation(s);
   const err = $("error");
